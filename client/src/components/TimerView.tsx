@@ -42,6 +42,39 @@ interface Props {
 type TimerMode = 'stopwatch' | 'pomodoro';
 type PomoPhase = 'focus' | 'break';
 
+const TIMER_STORAGE_KEY = 'eclipsa_active_timer_v1';
+
+interface PersistedTimerState {
+  mode: TimerMode;
+  focusMins: number;
+  breakMins: number;
+  phase: PomoPhase;
+  selectedSubjectId: string;
+  isRunning: boolean;
+  accumulatedSec: number;
+  segmentStartedAtMs: number | null;
+  sessionStartedAt: string | null;
+}
+
+function loadPersistedTimer(): PersistedTimerState | null {
+  try {
+    const raw = localStorage.getItem(TIMER_STORAGE_KEY);
+    if (!raw) return null;
+    return JSON.parse(raw) as PersistedTimerState;
+  } catch {
+    return null;
+  }
+}
+
+function savePersistedTimer(state: PersistedTimerState | null) {
+  try {
+    if (!state) localStorage.removeItem(TIMER_STORAGE_KEY);
+    else localStorage.setItem(TIMER_STORAGE_KEY, JSON.stringify(state));
+  } catch {
+    // ignore storage quota errors
+  }
+}
+
 export const TimerView: React.FC<Props> = ({
   user,
   subjects,
@@ -51,16 +84,24 @@ export const TimerView: React.FC<Props> = ({
   onRefreshData,
   onNotify,
 }) => {
-  const [mode, setMode] = useState<TimerMode>('stopwatch');
-  const [focusMins, setFocusMins] = useState(25);
-  const [breakMins, setBreakMins] = useState(5);
-  const [phase, setPhase] = useState<PomoPhase>('focus');
+  const initial = useRef<PersistedTimerState | null>(loadPersistedTimer()).current;
+
+  const [mode, setMode] = useState<TimerMode>(initial?.mode || 'stopwatch');
+  const [focusMins, setFocusMins] = useState(initial?.focusMins || 25);
+  const [breakMins, setBreakMins] = useState(initial?.breakMins || 5);
+  const [phase, setPhase] = useState<PomoPhase>(initial?.phase || 'focus');
   const [breakPending, setBreakPending] = useState(false);
 
-  const [selectedSubjectId, setSelectedSubjectId] = useState<string>('');
-  const [isRunning, setIsRunning] = useState(false);
-  const [elapsedSec, setElapsedSec] = useState(0);
-  const [sessionStartedAt, setSessionStartedAt] = useState<string | null>(null);
+  const [selectedSubjectId, setSelectedSubjectId] = useState<string>(initial?.selectedSubjectId || '');
+  const [isRunning, setIsRunning] = useState<boolean>(initial?.isRunning || false);
+  const [accumulatedSec, setAccumulatedSec] = useState<number>(initial?.accumulatedSec || 0);
+  const [segmentStartedAtMs, setSegmentStartedAtMs] = useState<number | null>(
+    initial?.segmentStartedAtMs ?? null
+  );
+  const [sessionStartedAt, setSessionStartedAt] = useState<string | null>(
+    initial?.sessionStartedAt ?? null
+  );
+  const [nowMs, setNowMs] = useState<number>(() => Date.now());
   const [saving, setSaving] = useState(false);
 
   // Live Study room
@@ -89,6 +130,33 @@ export const TimerView: React.FC<Props> = ({
   const targetSeconds = phase === 'focus' ? focusMins * 60 : breakMins * 60;
   const activeSubject = subjects.find((s) => s.id === selectedSubjectId) || null;
 
+  // Wall-clock elapsed seconds — accurate even when PWA is minimized or phone screen is locked!
+  const currentSegmentSec =
+    isRunning && segmentStartedAtMs !== null
+      ? Math.max(0, Math.floor((nowMs - segmentStartedAtMs) / 1000))
+      : 0;
+  const rawElapsedSec = accumulatedSec + currentSegmentSec;
+  const elapsedSec = mode === 'pomodoro' ? Math.min(targetSeconds, rawElapsedSec) : rawElapsedSec;
+
+  // Persist timer state so even if OS suspends/restarts the PWA, timer survives!
+  useEffect(() => {
+    if (!isRunning && accumulatedSec === 0) {
+      savePersistedTimer(null);
+    } else {
+      savePersistedTimer({
+        mode,
+        focusMins,
+        breakMins,
+        phase,
+        selectedSubjectId,
+        isRunning,
+        accumulatedSec,
+        segmentStartedAtMs,
+        sessionStartedAt,
+      });
+    }
+  }, [mode, focusMins, breakMins, phase, selectedSubjectId, isRunning, accumulatedSec, segmentStartedAtMs, sessionStartedAt]);
+
   useEffect(() => {
     onRunningChange(isRunning);
   }, [isRunning, onRunningChange]);
@@ -99,41 +167,86 @@ export const TimerView: React.FC<Props> = ({
     }
   }, [rooms, selectedRoomId]);
 
+  const completingRef = useRef(false);
   const stateRef = useRef({
     isRunning,
     mode,
     phase,
     elapsedSec,
+    rawElapsedSec,
     targetSeconds,
     activeSubject,
     sessionStartedAt,
+    accumulatedSec,
+    segmentStartedAtMs,
   });
   stateRef.current = {
     isRunning,
     mode,
     phase,
     elapsedSec,
+    rawElapsedSec,
     targetSeconds,
     activeSubject,
     sessionStartedAt,
+    accumulatedSec,
+    segmentStartedAtMs,
   };
 
-  // Tick
+  // Wall-clock sync on interval AND immediately when PWA returns from background (visibilitychange / focus / pageshow)
   useEffect(() => {
     if (!isRunning) return;
-    const id = window.setInterval(() => {
-      setElapsedSec((prev) => {
-        const next = prev + 1;
-        if (stateRef.current.mode === 'pomodoro' && next >= stateRef.current.targetSeconds) {
-          window.clearInterval(id);
-          handlePomodoroPhaseComplete(next);
-          return stateRef.current.targetSeconds;
+
+    const syncClock = () => {
+      const t = Date.now();
+      setNowMs(t);
+      const st = stateRef.current;
+      if (st.mode === 'pomodoro' && st.segmentStartedAtMs !== null && !completingRef.current) {
+        const computed = st.accumulatedSec + Math.max(0, Math.floor((t - st.segmentStartedAtMs) / 1000));
+        if (computed >= st.targetSeconds) {
+          completingRef.current = true;
+          handlePomodoroPhaseComplete(st.targetSeconds).finally(() => {
+            completingRef.current = false;
+          });
         }
-        return next;
-      });
-    }, 1000);
-    return () => window.clearInterval(id);
+      }
+    };
+
+    syncClock();
+    const id = window.setInterval(syncClock, 500);
+    window.addEventListener('visibilitychange', syncClock);
+    window.addEventListener('focus', syncClock);
+    window.addEventListener('pageshow', syncClock);
+
+    return () => {
+      window.clearInterval(id);
+      window.removeEventListener('visibilitychange', syncClock);
+      window.removeEventListener('focus', syncClock);
+      window.removeEventListener('pageshow', syncClock);
+    };
     // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isRunning]);
+
+  // Keep screen awake while timer is open in foreground (Wake Lock API, like wakelock_plus in APK)
+  useEffect(() => {
+    if (!isRunning || !('wakeLock' in navigator)) return;
+    let lock: { release: () => Promise<void> } | null = null;
+    const requestLock = async () => {
+      try {
+        lock = await (navigator as unknown as { wakeLock: { request: (t: string) => Promise<{ release: () => Promise<void> }> } }).wakeLock.request('screen');
+      } catch {
+        // ignore if unsupported or hidden
+      }
+    };
+    requestLock();
+    const onVis = () => {
+      if (document.visibilityState === 'visible') requestLock();
+    };
+    document.addEventListener('visibilitychange', onVis);
+    return () => {
+      document.removeEventListener('visibilitychange', onVis);
+      lock?.release().catch(() => {});
+    };
   }, [isRunning]);
 
   // Live Study presence sync
@@ -188,19 +301,35 @@ export const TimerView: React.FC<Props> = ({
 
   const toggleRun = () => {
     setBreakPending(false);
-    setIsRunning((prev) => {
-      if (!prev && !stateRef.current.sessionStartedAt) {
-        setSessionStartedAt(new Date().toISOString());
+    const t = Date.now();
+    setNowMs(t);
+
+    if (stateRef.current.isRunning) {
+      // Pause: freeze accumulated seconds up to this exact millisecond
+      const seg =
+        stateRef.current.segmentStartedAtMs !== null
+          ? Math.max(0, Math.floor((t - stateRef.current.segmentStartedAtMs) / 1000))
+          : 0;
+      setAccumulatedSec(stateRef.current.accumulatedSec + seg);
+      setSegmentStartedAtMs(null);
+      setIsRunning(false);
+    } else {
+      // Start / Resume
+      if (!stateRef.current.sessionStartedAt) {
+        setSessionStartedAt(new Date(t).toISOString());
       }
-      return !prev;
-    });
+      setSegmentStartedAtMs(t);
+      setIsRunning(true);
+    }
   };
 
   const resetLocal = () => {
     setIsRunning(false);
-    setElapsedSec(0);
+    setAccumulatedSec(0);
+    setSegmentStartedAtMs(null);
     setSessionStartedAt(null);
     setBreakPending(false);
+    savePersistedTimer(null);
     stopLiveSession().catch(() => {});
   };
 
@@ -212,14 +341,17 @@ export const TimerView: React.FC<Props> = ({
     setSaving(true);
     try {
       const sub = stateRef.current.activeSubject;
+      const endIso = new Date().toISOString();
+      const startIso =
+        stateRef.current.sessionStartedAt || new Date(Date.now() - durationSec * 1000).toISOString();
       await saveStudySession(user.id, {
         subjectId: sub?.id || null,
         subjectName: sub?.name || 'Без предмета',
         subjectEmoji: sub?.emoji || '📚',
         subjectColor: sub?.color || '#0EA5EA',
         mode: stateRef.current.mode,
-        startedAt: stateRef.current.sessionStartedAt || new Date(Date.now() - durationSec * 1000).toISOString(),
-        endedAt: new Date().toISOString(),
+        startedAt: startIso,
+        endedAt: endIso,
         durationSeconds: durationSec,
         note: '',
       });
@@ -236,6 +368,7 @@ export const TimerView: React.FC<Props> = ({
 
   const handlePomodoroPhaseComplete = async (durationSec: number) => {
     setIsRunning(false);
+    setSegmentStartedAtMs(null);
     playCompletionChime();
     if (stateRef.current.phase === 'focus') {
       await saveAndStop(durationSec);
@@ -248,7 +381,7 @@ export const TimerView: React.FC<Props> = ({
     }
   };
 
-  // Tap Play/Stop directly on a Subject Card (exact Eclipsa GoalsSubjectCard behavior)
+  // Tap Play/Stop directly on a Subject Card
   const handleSubjectCardToggle = async (sub: Subject) => {
     if (isRunning && selectedSubjectId === sub.id) {
       await saveAndStop(elapsedSec);
@@ -259,9 +392,13 @@ export const TimerView: React.FC<Props> = ({
     } else {
       resetLocal();
     }
+    const t = Date.now();
+    setNowMs(t);
     setSelectedSubjectId(sub.id);
     setPhase('focus');
-    setSessionStartedAt(new Date().toISOString());
+    setAccumulatedSec(0);
+    setSegmentStartedAtMs(t);
+    setSessionStartedAt(new Date(t).toISOString());
     setIsRunning(true);
   };
 
@@ -320,7 +457,6 @@ export const TimerView: React.FC<Props> = ({
         </div>
 
         <div className="flex items-center gap-2">
-          {/* _buildStreakBadge */}
           <div
             title="Текущий стрик"
             className="tahoe-card px-3 py-1.5 rounded-full flex items-center gap-1.5 text-xs font-mono-num font-semibold text-amber-400"
@@ -393,7 +529,6 @@ export const TimerView: React.FC<Props> = ({
         </svg>
 
         <div className="tahoe-card rounded-[30px] p-6 flex flex-col items-center text-center">
-          {/* Mode toggle */}
           <div className="mb-4">
             <TahoeSegmentedControl
               value={mode}
@@ -409,7 +544,6 @@ export const TimerView: React.FC<Props> = ({
             />
           </div>
 
-          {/* Active subject label */}
           <div className="flex items-center gap-1.5 text-xs font-medium text-[var(--text-secondary)] mb-1">
             {activeSubject ? (
               <>
@@ -421,7 +555,6 @@ export const TimerView: React.FC<Props> = ({
             )}
           </div>
 
-          {/* Large Tabular Clock */}
           <div className="text-[58px] sm:text-[66px] leading-none font-bold font-mono-num tracking-tight my-1.5">
             {formatTimerClock(displaySeconds)}
           </div>
@@ -430,15 +563,17 @@ export const TimerView: React.FC<Props> = ({
             Сегодня: {formatDuration(todaySec)}
           </div>
 
-          {/* _BreakPendingButtons OR _TimerButtonRow */}
           {breakPending ? (
             <div className="flex items-center gap-2.5">
               <button
                 type="button"
                 onClick={() => {
+                  const t = Date.now();
+                  setNowMs(t);
                   setBreakPending(false);
                   setPhase('break');
-                  setElapsedSec(0);
+                  setAccumulatedSec(0);
+                  setSegmentStartedAtMs(t);
                   setIsRunning(true);
                 }}
                 className="px-6 py-2.5 rounded-full bg-emerald-500 hover:bg-emerald-400 text-white font-semibold text-sm cursor-pointer"
@@ -450,7 +585,7 @@ export const TimerView: React.FC<Props> = ({
                 onClick={() => {
                   setBreakPending(false);
                   setPhase('focus');
-                  setElapsedSec(0);
+                  resetLocal();
                 }}
                 className="px-4 py-2.5 rounded-full tahoe-card text-xs font-medium text-[var(--text-secondary)] cursor-pointer"
               >
@@ -485,7 +620,7 @@ export const TimerView: React.FC<Props> = ({
         </div>
       </div>
 
-      {/* Subjects List (exact GoalsSubjectCard list right below General Timer) */}
+      {/* Subjects List */}
       <div className="space-y-3">
         <div className="flex items-center justify-between px-1">
           <h2 className="text-xs font-semibold uppercase tracking-wider text-[var(--text-muted)]">
