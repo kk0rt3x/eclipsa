@@ -172,7 +172,13 @@ export function App() {
   const totalLiveOnline = rooms.reduce((a, b) => a + b.active_count, 0);
 
   return (
-    <div className="min-h-screen relative pb-28 pt-5 sm:pt-7">
+    <div
+      className="min-h-screen relative"
+      style={{
+        paddingTop: 'calc(env(safe-area-inset-top, 0px) + 16px)',
+        paddingBottom: 'calc(env(safe-area-inset-bottom, 0px) + 112px)',
+      }}
+    >
       <EclipseBackdrop />
 
       <main className="max-w-5xl mx-auto px-4 sm:px-6">
@@ -227,7 +233,10 @@ export function App() {
 
       {/* Toast Notification */}
       {toast && (
-        <div className="fixed top-5 left-1/2 -translate-x-1/2 z-50 island-pill px-4 py-2.5 rounded-full text-xs sm:text-sm font-medium text-[#38BDF8] shadow-2xl">
+        <div
+          className="fixed left-1/2 -translate-x-1/2 z-50 island-pill px-4 py-2.5 rounded-full text-xs sm:text-sm font-medium text-[#38BDF8] shadow-2xl"
+          style={{ top: 'calc(env(safe-area-inset-top, 0px) + 12px)' }}
+        >
           {toast}
         </div>
       )}

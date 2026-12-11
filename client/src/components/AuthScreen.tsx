@@ -34,7 +34,13 @@ export const AuthScreen: React.FC<Props> = ({ onAuth }) => {
   };
 
   return (
-    <div className="min-h-screen flex items-center justify-center p-4">
+    <div
+      className="min-h-screen flex items-center justify-center p-4"
+      style={{
+        paddingTop: 'calc(env(safe-area-inset-top, 0px) + 16px)',
+        paddingBottom: 'calc(env(safe-area-inset-bottom, 0px) + 16px)',
+      }}
+    >
       <div className="w-full max-w-md tahoe-card-glow rounded-[34px] p-7 sm:p-8">
         <div className="flex flex-col items-center text-center mb-6">
           <img

@@ -1,4 +1,4 @@
-const CACHE_NAME = 'eclipsa-web-v2';
+const CACHE_NAME = 'eclipsa-web-v3';
 
 self.addEventListener('install', (event) => {
   self.skipWaiting();

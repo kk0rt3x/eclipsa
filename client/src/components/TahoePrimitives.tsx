@@ -154,7 +154,10 @@ export const LiquidGlassTabBar: React.FC<{
   ];
 
   return (
-    <div className="fixed bottom-4 sm:bottom-5 left-1/2 -translate-x-1/2 z-40 w-[calc(100%-32px)] max-w-[390px] pb-[env(safe-area-inset-bottom)]">
+    <div
+      className="fixed left-1/2 -translate-x-1/2 z-40 w-[calc(100%-32px)] max-w-[390px]"
+      style={{ bottom: 'calc(env(safe-area-inset-bottom, 0px) + 14px)' }}
+    >
       <nav className="liquid-dock rounded-[28px] p-1.5 flex items-center justify-between gap-1">
         {items.map((item) => {
           const Icon = item.icon;
