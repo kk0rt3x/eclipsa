@@ -58,7 +58,7 @@ interface SearchUser {
 }
 
 export const SocialView: React.FC<Props> = ({ user, liveRefreshKey, onNotify, onRoomsUpdated }) => {
-  const [subTab, setSubTab] = useState<SocialSubTab>('live');
+  const [subTab, setSubTab] = useState<SocialSubTab>('friends');
   const [tickNow, setTickNow] = useState(() => Date.now());
 
   // Live Study
@@ -255,16 +255,16 @@ export const SocialView: React.FC<Props> = ({ user, liveRefreshKey, onNotify, on
         subtitle="Учитесь вместе, соревнуйтесь и делитесь прогрессом"
       />
 
-      {/* TahoeSegmentedControl Sub-tab Navigation */}
+      {/* TahoeSegmentedControl Sub-tab Navigation (exact FriendsScreen order + Live Study) */}
       <div className="overflow-x-auto no-scrollbar">
         <TahoeSegmentedControl
           value={subTab}
           onChange={setSubTab}
           options={[
-            { id: 'live', label: 'Онлайн', badge: studying.length || undefined },
-            { id: 'leaderboard', label: 'Рейтинг' },
             { id: 'friends', label: 'Друзья', badge: incoming.length || undefined },
             { id: 'groups', label: 'Группы' },
+            { id: 'leaderboard', label: 'Рейтинг' },
+            { id: 'live', label: 'Учёба онлайн', badge: studying.length || undefined },
           ]}
         />
       </div>

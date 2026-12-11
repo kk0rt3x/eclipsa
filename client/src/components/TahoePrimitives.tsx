@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Timer, Target, BarChart3, Users, User as UserIcon } from 'lucide-react';
+import { Timer, BarChart3, Users, User as UserIcon } from 'lucide-react';
 
 // Convert Unicode emoji string to hex filename matching Eclipsa's Apple-style PNG assets
 function emojiToHexFile(emoji: string): string | null {
@@ -138,7 +138,7 @@ export function TahoeSegmentedControl<T extends string>({
   );
 }
 
-export type MainTab = 'timer' | 'goals' | 'stats' | 'friends' | 'profile';
+export type MainTab = 'timer' | 'stats' | 'friends' | 'profile';
 
 export const LiquidGlassTabBar: React.FC<{
   activeTab: MainTab;
@@ -148,14 +148,13 @@ export const LiquidGlassTabBar: React.FC<{
 }> = ({ activeTab, onSelect, timerRunning, liveCount }) => {
   const items: { id: MainTab; label: string; icon: React.FC<{ className?: string }> }[] = [
     { id: 'timer', label: 'Таймер', icon: Timer },
-    { id: 'goals', label: 'Цели', icon: Target },
     { id: 'stats', label: 'Статистика', icon: BarChart3 },
     { id: 'friends', label: 'Друзья', icon: Users },
     { id: 'profile', label: 'Профиль', icon: UserIcon },
   ];
 
   return (
-    <div className="fixed bottom-4 sm:bottom-5 left-1/2 -translate-x-1/2 z-40 w-[calc(100%-24px)] max-w-[460px] pb-[env(safe-area-inset-bottom)]">
+    <div className="fixed bottom-4 sm:bottom-5 left-1/2 -translate-x-1/2 z-40 w-[calc(100%-32px)] max-w-[390px] pb-[env(safe-area-inset-bottom)]">
       <nav className="liquid-dock rounded-[28px] p-1.5 flex items-center justify-between gap-1">
         {items.map((item) => {
           const Icon = item.icon;

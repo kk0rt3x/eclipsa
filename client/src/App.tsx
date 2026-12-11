@@ -10,7 +10,6 @@ import { supabase } from './supabase';
 import { ambientEngine } from './ambient';
 import { AuthScreen } from './components/AuthScreen';
 import { TimerView } from './components/TimerView';
-import { GoalsView } from './components/GoalsView';
 import { StatsView } from './components/StatsView';
 import { SocialView } from './components/SocialView';
 import { ProfileView } from './components/ProfileView';
@@ -26,7 +25,6 @@ export function App() {
   );
 
   const [subjects, setSubjects] = useState<Subject[]>([]);
-  const [selectedSubjectId, setSelectedSubjectId] = useState<string>('');
   const [timerRunning, setTimerRunning] = useState(false);
   const [stats, setStats] = useState<StatsSummary | null>(null);
   const [rooms, setRooms] = useState<LiveRoom[]>([]);
@@ -133,16 +131,15 @@ export function App() {
     };
   }, [user, notify]);
 
-  // Keyboard tab shortcuts (1..5)
+  // Keyboard tab shortcuts (1..4)
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const tag = (e.target as HTMLElement)?.tagName;
       if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
       if (e.key === '1') setTab('timer');
-      else if (e.key === '2') setTab('goals');
-      else if (e.key === '3') setTab('stats');
-      else if (e.key === '4') setTab('friends');
-      else if (e.key === '5') setTab('profile');
+      else if (e.key === '2') setTab('stats');
+      else if (e.key === '3') setTab('friends');
+      else if (e.key === '4') setTab('profile');
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
@@ -186,26 +183,11 @@ export function App() {
             subjects={subjects}
             stats={stats}
             rooms={rooms}
-            selectedSubjectId={selectedSubjectId}
-            onSelectSubject={setSelectedSubjectId}
             onRunningChange={setTimerRunning}
             onRefreshData={refreshData}
             onNotify={notify}
           />
         </div>
-
-        {tab === 'goals' && (
-          <GoalsView
-            user={user}
-            subjects={subjects}
-            onStartSubject={(id) => {
-              setSelectedSubjectId(id);
-              setTab('timer');
-            }}
-            onRefreshData={refreshData}
-            onNotify={notify}
-          />
-        )}
 
         {tab === 'stats' && (
           <StatsView user={user} stats={stats} onRefreshData={refreshData} onNotify={notify} />
@@ -235,7 +217,7 @@ export function App() {
         )}
       </main>
 
-      {/* Floating Liquid Glass Dock (_LiquidGlassTabBar) */}
+      {/* Floating Liquid Glass Dock (_LiquidGlassTabBar — 4 exact tabs) */}
       <LiquidGlassTabBar
         activeTab={tab}
         onSelect={setTab}
