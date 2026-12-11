@@ -228,6 +228,21 @@ export async function signOutUser(): Promise<void> {
   await supabase.auth.signOut();
 }
 
+export async function updateUserProfile(
+  userId: string,
+  payload: { display_name?: string; avatar_emoji?: string; avatar_color?: string; daily_goal_minutes?: number }
+): Promise<User> {
+  const { data, error } = await supabase
+    .from('eclipsa_profiles')
+    .update(payload)
+    .eq('id', userId)
+    .select()
+    .single();
+  if (error) throw new Error(error.message);
+  const { data: { session } } = await supabase.auth.getSession();
+  return { ...data, email: session?.user?.email || '' } as User;
+}
+
 // ==========================================
 // SUBJECTS
 // ==========================================

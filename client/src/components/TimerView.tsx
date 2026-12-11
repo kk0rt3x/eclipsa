@@ -8,13 +8,10 @@ import {
   Volume2,
   VolumeX,
   Radio,
-  Flame,
-  Clock,
-  Trash2,
+  SlidersHorizontal,
   X,
 } from 'lucide-react';
 import {
-  archiveSubject,
   createSubject,
   formatDuration,
   formatTimerClock,
@@ -24,6 +21,12 @@ import {
   stopLiveSession,
 } from '../api';
 import { AMBIENT_TRACKS, ambientEngine, playCompletionChime, type AmbientId } from '../ambient';
+import {
+  ECLIPSA_SUBJECT_COLORS,
+  ECLIPSA_SUBJECT_EMOJIS,
+  EmojiIcon,
+  TahoeSegmentedControl,
+} from './TahoePrimitives';
 import type { LiveRoom, StatsSummary, Subject, User } from '../types';
 
 interface Props {
@@ -31,6 +34,9 @@ interface Props {
   subjects: Subject[];
   stats: StatsSummary | null;
   rooms: LiveRoom[];
+  selectedSubjectId: string;
+  onSelectSubject: (id: string) => void;
+  onRunningChange: (running: boolean) => void;
   onRefreshData: () => void;
   onNotify: (msg: string) => void;
 }
@@ -38,27 +44,23 @@ interface Props {
 type TimerMode = 'pomodoro' | 'stopwatch';
 type PomoPhase = 'focus' | 'short' | 'long';
 
-const POMO_PRESETS = [
-  { label: '25 / 5', focus: 25, short: 5, long: 15 },
-  { label: '50 / 10', focus: 50, short: 10, long: 20 },
-  { label: '90 / 20', focus: 90, short: 20, long: 30 },
-];
-
-const SUBJECT_EMOJIS = ['💻', '📐', '📚', '🌍', '🎨', '🧬', '⚡', '🎯', '📝', '🧠', '🎵', '🏛️'];
-const SUBJECT_COLORS = ['#38BDF8', '#818CF8', '#34D399', '#F472B6', '#FBBF24', '#FB7185', '#A78BFA', '#2DD4BF'];
-
 export const TimerView: React.FC<Props> = ({
   user,
   subjects,
   stats,
   rooms,
+  selectedSubjectId,
+  onSelectSubject,
+  onRunningChange,
   onRefreshData,
   onNotify,
 }) => {
   const [mode, setMode] = useState<TimerMode>('pomodoro');
-  const [presetIdx, setPresetIdx] = useState(0);
+  const [focusMins, setFocusMins] = useState(25);
+  const [shortBreakMins, setShortBreakMins] = useState(5);
+  const [longBreakMins, setLongBreakMins] = useState(15);
   const [phase, setPhase] = useState<PomoPhase>('focus');
-  const [selectedSubjectId, setSelectedSubjectId] = useState<string>('');
+
   const [isRunning, setIsRunning] = useState(false);
   const [elapsedSec, setElapsedSec] = useState(0);
   const [sessionStartedAt, setSessionStartedAt] = useState<string | null>(null);
@@ -66,9 +68,14 @@ export const TimerView: React.FC<Props> = ({
   const [saving, setSaving] = useState(false);
   const [completedCycles, setCompletedCycles] = useState(0);
 
-  // Live study broadcast
+  // Live Study broadcast
   const [liveEnabled, setLiveEnabled] = useState(true);
-  const [selectedRoomId, setSelectedRoomId] = useState<string>('room_library');
+  const [selectedRoomId, setSelectedRoomId] = useState<string>('');
+
+  // Sheets (matching Eclipsa SpringBottomSheet)
+  const [showSoundSheet, setShowSoundSheet] = useState(false);
+  const [showSettingsSheet, setShowSettingsSheet] = useState(false);
+  const [showNewSubject, setShowNewSubject] = useState(false);
 
   // Ambient mixer state
   const [volumes, setVolumes] = useState<Record<AmbientId, number>>({
@@ -79,23 +86,29 @@ export const TimerView: React.FC<Props> = ({
     binaural: 0,
   });
 
-  // New subject modal
-  const [showNewSubject, setShowNewSubject] = useState(false);
+  // New subject form
   const [newSubName, setNewSubName] = useState('');
-  const [newSubEmoji, setNewSubEmoji] = useState('📚');
-  const [newSubColor, setNewSubColor] = useState('#38BDF8');
+  const [newSubEmoji, setNewSubEmoji] = useState('💻');
+  const [newSubColor, setNewSubColor] = useState('#0EA5EA');
 
-  const preset = POMO_PRESETS[presetIdx];
   const targetSeconds =
-    phase === 'focus' ? preset.focus * 60 : phase === 'short' ? preset.short * 60 : preset.long * 60;
+    phase === 'focus'
+      ? focusMins * 60
+      : phase === 'short'
+      ? shortBreakMins * 60
+      : longBreakMins * 60;
 
   const activeSubject = subjects.find((s) => s.id === selectedSubjectId) || subjects[0] || null;
 
   useEffect(() => {
+    onRunningChange(isRunning);
+  }, [isRunning, onRunningChange]);
+
+  useEffect(() => {
     if (!selectedSubjectId && subjects.length > 0) {
-      setSelectedSubjectId(subjects[0].id);
+      onSelectSubject(subjects[0].id);
     }
-  }, [subjects, selectedSubjectId]);
+  }, [subjects, selectedSubjectId, onSelectSubject]);
 
   useEffect(() => {
     if (rooms.length > 0 && !rooms.some((r) => r.id === selectedRoomId)) {
@@ -103,7 +116,6 @@ export const TimerView: React.FC<Props> = ({
     }
   }, [rooms, selectedRoomId]);
 
-  // Ref for latest values inside interval / keyboard handler
   const stateRef = useRef({
     isRunning,
     mode,
@@ -143,7 +155,7 @@ export const TimerView: React.FC<Props> = ({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isRunning]);
 
-  // Live Study start / keepalive / stop
+  // Live Study presence sync
   useEffect(() => {
     if (!isRunning || !liveEnabled || (mode === 'pomodoro' && phase !== 'focus')) {
       stopLiveSession().catch(() => {});
@@ -153,7 +165,7 @@ export const TimerView: React.FC<Props> = ({
     startLiveSession(user.id, {
       subjectName: sub?.name || 'Учёба',
       subjectEmoji: sub?.emoji || '📚',
-      subjectColor: sub?.color || '#38BDF8',
+      subjectColor: sub?.color || '#0EA5EA',
       mode,
       roomId: selectedRoomId || null,
     }).catch(() => {});
@@ -162,16 +174,14 @@ export const TimerView: React.FC<Props> = ({
       keepaliveLiveSession(user.id).catch(() => {});
     }, 30000);
 
-    return () => {
-      window.clearInterval(ping);
-    };
+    return () => window.clearInterval(ping);
   }, [isRunning, liveEnabled, mode, phase, activeSubject?.id, selectedRoomId, user.id]);
 
-  // Keyboard shortcuts (Space to toggle, R to reset when not typing in input)
+  // Keyboard shortcuts
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const tag = (e.target as HTMLElement)?.tagName;
-      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || showNewSubject) return;
+      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || showNewSubject || showSettingsSheet || showSoundSheet) return;
       if (e.code === 'Space') {
         e.preventDefault();
         toggleRun();
@@ -183,9 +193,9 @@ export const TimerView: React.FC<Props> = ({
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [showNewSubject]);
+  }, [showNewSubject, showSettingsSheet, showSoundSheet]);
 
-  // Document title shows live timer when running
+  // Document title live clock
   useEffect(() => {
     if (isRunning) {
       const display = mode === 'pomodoro' ? Math.max(0, targetSeconds - elapsedSec) : elapsedSec;
@@ -226,7 +236,7 @@ export const TimerView: React.FC<Props> = ({
         subjectId: sub?.id || null,
         subjectName: sub?.name || 'Учёба',
         subjectEmoji: sub?.emoji || '📚',
-        subjectColor: sub?.color || '#38BDF8',
+        subjectColor: sub?.color || '#0EA5EA',
         mode: stateRef.current.mode,
         startedAt: stateRef.current.sessionStartedAt || new Date(Date.now() - durationSec * 1000).toISOString(),
         endedAt: new Date().toISOString(),
@@ -234,7 +244,7 @@ export const TimerView: React.FC<Props> = ({
         note: stateRef.current.note,
       });
       playCompletionChime();
-      onNotify(`Сессия сохранена: ${formatDuration(durationSec)} (${sub?.name || 'Учёба'})`);
+      onNotify(`Сессия сохранена: ${formatDuration(durationSec)}`);
       setNote('');
       resetTimer();
       onRefreshData();
@@ -256,7 +266,7 @@ export const TimerView: React.FC<Props> = ({
         return next;
       });
     } else {
-      onNotify('Перерыв завершён! Пора в фокус 🌒');
+      onNotify('Перерыв окончен! Пора в фокус 🌒');
       setPhase('focus');
       setElapsedSec(0);
       setSessionStartedAt(null);
@@ -266,11 +276,6 @@ export const TimerView: React.FC<Props> = ({
   const handleVolumeChange = (id: AmbientId, val: number) => {
     setVolumes((prev) => ({ ...prev, [id]: val }));
     ambientEngine.setVolume(id, val);
-  };
-
-  const toggleAmbientTrack = (id: AmbientId) => {
-    const next = volumes[id] > 0 ? 0 : 0.55;
-    handleVolumeChange(id, next);
   };
 
   const anyAmbientOn = Object.values(volumes).some((v) => v > 0);
@@ -284,7 +289,7 @@ export const TimerView: React.FC<Props> = ({
         emoji: newSubEmoji,
         color: newSubColor,
       });
-      setSelectedSubjectId(sub.id);
+      onSelectSubject(sub.id);
       setNewSubName('');
       setShowNewSubject(false);
       onRefreshData();
@@ -294,353 +299,313 @@ export const TimerView: React.FC<Props> = ({
     }
   };
 
-  const handleDeleteSubject = async (id: string, name: string) => {
-    try {
-      await archiveSubject(id);
-      if (selectedSubjectId === id) setSelectedSubjectId('');
-      onRefreshData();
-      onNotify(`Предмет «${name}» скрыт`);
-    } catch {
-      // ignore
-    }
-  };
-
-  // Ring math
   const displaySeconds = mode === 'pomodoro' ? Math.max(0, targetSeconds - elapsedSec) : elapsedSec;
   const progress =
     mode === 'pomodoro'
       ? Math.min(1, elapsedSec / Math.max(1, targetSeconds))
       : (elapsedSec % 3600) / 3600;
-  const radius = 126;
-  const circumference = 2 * Math.PI * radius;
-  const dashOffset = circumference * (1 - progress);
-  const ringColor = phase === 'focus' || mode === 'stopwatch' ? activeSubject?.color || '#38BDF8' : '#34D399';
 
+  const ringColor = phase === 'focus' || mode === 'stopwatch' ? activeSubject?.color || '#0EA5EA' : '#10B981';
   const todaySec = stats?.todaySeconds || 0;
   const goalSec = (stats?.dailyGoalMinutes || 120) * 60;
   const goalPct = Math.min(100, Math.round((todaySec / Math.max(1, goalSec)) * 100));
 
+  // _PomodoroRectRingPainter geometry (rounded rectangle SVG pathLength=100)
   return (
-    <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
-      {/* Left / Center Main Timer Card */}
-      <div className="lg:col-span-8 glass-card-glow rounded-3xl p-6 sm:p-8 flex flex-col items-center">
-        {/* Top Mode Switcher */}
-        <div className="w-full flex flex-wrap items-center justify-between gap-3 mb-6">
-          <div className="inline-flex p-1 rounded-xl bg-black/25 border border-[var(--border-subtle)]">
-            <button
-              type="button"
-              onClick={() => { setMode('pomodoro'); resetTimer(); }}
-              className={`px-4 py-1.5 rounded-lg text-sm font-medium transition cursor-pointer ${
-                mode === 'pomodoro'
-                  ? 'bg-sky-500/20 text-sky-300 border border-sky-400/30'
-                  : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
-              }`}
-            >
-              Pomodoro
-            </button>
-            <button
-              type="button"
-              onClick={() => { setMode('stopwatch'); setPhase('focus'); resetTimer(); }}
-              className={`px-4 py-1.5 rounded-lg text-sm font-medium transition cursor-pointer ${
-                mode === 'stopwatch'
-                  ? 'bg-sky-500/20 text-sky-300 border border-sky-400/30'
-                  : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
-              }`}
-            >
-              Секундомер
-            </button>
-          </div>
+    <div className="max-w-xl mx-auto flex flex-col items-center">
+      {/* Top Dynamic Island Status Pill (_IslandPill) */}
+      <div className="island-pill rounded-full px-3.5 py-2 flex items-center gap-3 mb-6">
+        <div className="flex items-center gap-1.5 text-xs font-semibold font-mono-num text-amber-400">
+          <EmojiIcon emoji="🔥" size={16} />
+          <span>{stats?.currentStreak || 0}</span>
+        </div>
+        <div className="w-px h-3.5 bg-white/15" />
+        <button
+          type="button"
+          onClick={() => setLiveEnabled((v) => !v)}
+          className="flex items-center gap-1.5 text-xs font-medium cursor-pointer"
+          title="Трансляция в Live Study"
+        >
+          <Radio
+            className={`w-3.5 h-3.5 ${
+              liveEnabled
+                ? isRunning
+                  ? 'text-emerald-400 animate-pulse'
+                  : 'text-[#0EA5EA]'
+                : 'text-[var(--text-muted)]'
+            }`}
+          />
+          <span className={liveEnabled ? 'text-[var(--text-primary)]' : 'text-[var(--text-muted)]'}>
+            {liveEnabled ? 'Онлайн' : 'Скрыт'}
+          </span>
+        </button>
+        <div className="w-px h-3.5 bg-white/15" />
+        <button
+          type="button"
+          onClick={() => setShowSoundSheet(true)}
+          className={`flex items-center gap-1 text-xs font-medium cursor-pointer ${
+            anyAmbientOn ? 'text-[#38BDF8]' : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+          }`}
+          title="Фоновые звуки"
+        >
+          {anyAmbientOn ? <Volume2 className="w-3.5 h-3.5" /> : <VolumeX className="w-3.5 h-3.5" />}
+          <span className="hidden xs:inline sm:inline">Звуки</span>
+        </button>
+        <div className="w-px h-3.5 bg-white/15" />
+        <button
+          type="button"
+          onClick={() => setShowSettingsSheet(true)}
+          className="text-[var(--text-secondary)] hover:text-[var(--text-primary)] cursor-pointer"
+          title="Настройки таймера"
+        >
+          <SlidersHorizontal className="w-3.5 h-3.5" />
+        </button>
+      </div>
 
+      {/* Mode Switcher (TahoeSegmentedControl) */}
+      <div className="mb-5">
+        <TahoeSegmentedControl
+          value={mode}
+          onChange={(v) => {
+            setMode(v);
+            setPhase('focus');
+            resetTimer();
+          }}
+          options={[
+            { id: 'pomodoro', label: 'Помодоро' },
+            { id: 'stopwatch', label: 'Секундомер' },
+          ]}
+        />
+      </div>
+
+      {/* Main Squircle Timer Card with _PomodoroRectRingPainter */}
+      <div className="relative w-full max-w-[440px] rounded-[38px] p-[3px] mb-5">
+        {/* SVG Rounded-Rectangle Progress Border */}
+        <svg
+          className="absolute inset-0 w-full h-full pointer-events-none"
+          viewBox="0 0 440 310"
+          preserveAspectRatio="none"
+        >
+          <rect
+            x="2"
+            y="2"
+            width="436"
+            height="306"
+            rx="36"
+            ry="36"
+            fill="none"
+            stroke="rgba(148, 163, 184, 0.14)"
+            strokeWidth="3"
+          />
+          <rect
+            x="2"
+            y="2"
+            width="436"
+            height="306"
+            rx="36"
+            ry="36"
+            fill="none"
+            stroke={ringColor}
+            strokeWidth="3.5"
+            strokeLinecap="round"
+            pathLength={100}
+            strokeDasharray="100"
+            strokeDashoffset={100 - progress * 100}
+            style={{
+              transition: 'stroke-dashoffset 0.5s ease, stroke 0.3s ease',
+              filter: `drop-shadow(0 0 10px ${ringColor}99)`,
+            }}
+          />
+        </svg>
+
+        <div className="tahoe-card rounded-[35px] px-6 py-8 sm:py-9 flex flex-col items-center text-center">
+          {/* Phase Pills for Pomodoro */}
           {mode === 'pomodoro' && (
-            <div className="flex items-center gap-1.5">
-              {POMO_PRESETS.map((p, idx) => (
+            <div className="flex items-center gap-1.5 mb-4">
+              {([
+                { id: 'focus', label: 'Учёба' },
+                { id: 'short', label: 'Короткий' },
+                { id: 'long', label: 'Длинный' },
+              ] as const).map((ph) => (
                 <button
-                  key={p.label}
+                  key={ph.id}
                   type="button"
-                  onClick={() => { setPresetIdx(idx); resetTimer(); }}
-                  className={`px-2.5 py-1 rounded-lg text-xs font-mono-num transition cursor-pointer border ${
-                    presetIdx === idx
-                      ? 'bg-sky-500/15 border-sky-400/40 text-sky-300'
-                      : 'border-[var(--border-subtle)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+                  onClick={() => {
+                    setPhase(ph.id);
+                    resetTimer();
+                  }}
+                  className={`px-3 py-1 rounded-full text-[11px] font-medium transition cursor-pointer ${
+                    phase === ph.id
+                      ? ph.id === 'focus'
+                        ? 'bg-[#0EA5EA]/20 text-[#38BDF8]'
+                        : 'bg-emerald-500/20 text-emerald-300'
+                      : 'text-[var(--text-muted)] hover:text-[var(--text-secondary)]'
                   }`}
                 >
-                  {p.label}
+                  {ph.label}
                 </button>
               ))}
             </div>
           )}
-        </div>
 
-        {/* Pomodoro Phase Pills */}
-        {mode === 'pomodoro' && (
-          <div className="flex items-center gap-2 mb-5">
-            {([
-              { id: 'focus', label: 'Фокус' },
-              { id: 'short', label: 'Короткий перерыв' },
-              { id: 'long', label: 'Длинный перерыв' },
-            ] as const).map((ph) => (
-              <button
-                key={ph.id}
-                type="button"
-                onClick={() => { setPhase(ph.id); resetTimer(); }}
-                className={`px-3 py-1 rounded-full text-xs font-medium transition cursor-pointer ${
-                  phase === ph.id
-                    ? ph.id === 'focus'
-                      ? 'bg-sky-500/20 text-sky-300 ring-1 ring-sky-400/40'
-                      : 'bg-emerald-500/20 text-emerald-300 ring-1 ring-emerald-400/40'
-                    : 'text-[var(--text-muted)] hover:text-[var(--text-secondary)]'
-                }`}
-              >
-                {ph.label}
-              </button>
-            ))}
-          </div>
-        )}
-
-        {/* Glowing Eclipse Timer Ring */}
-        <div className="relative flex items-center justify-center my-2">
-          <svg width="290" height="290" className="-rotate-90">
-            <circle
-              cx="145"
-              cy="145"
-              r={radius}
-              fill="none"
-              stroke="rgba(148, 163, 184, 0.12)"
-              strokeWidth="10"
-            />
-            <circle
-              cx="145"
-              cy="145"
-              r={radius}
-              fill="none"
-              stroke={ringColor}
-              strokeWidth="10"
-              strokeLinecap="round"
-              strokeDasharray={circumference}
-              strokeDashoffset={dashOffset}
+          {/* Active Subject Pill */}
+          {activeSubject && (
+            <div
+              className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full text-xs font-semibold mb-3 border"
               style={{
-                transition: 'stroke-dashoffset 0.5s ease, stroke 0.3s ease',
-                filter: `drop-shadow(0 0 12px ${ringColor}80)`,
+                backgroundColor: `${activeSubject.color}18`,
+                borderColor: `${activeSubject.color}40`,
+                color: activeSubject.color,
               }}
-            />
-          </svg>
+            >
+              <EmojiIcon emoji={activeSubject.emoji} size={16} />
+              <span>{activeSubject.name}</span>
+            </div>
+          )}
 
-          <div className="absolute inset-0 flex flex-col items-center justify-center text-center">
-            {activeSubject && (
-              <span
-                className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-medium mb-2 border"
-                style={{
-                  backgroundColor: `${activeSubject.color}18`,
-                  borderColor: `${activeSubject.color}40`,
-                  color: activeSubject.color,
-                }}
-              >
-                <span>{activeSubject.emoji}</span>
-                {activeSubject.name}
+          {/* Big Tabular Clock */}
+          <div className="text-[64px] sm:text-[74px] leading-none font-bold font-mono-num tracking-tight my-1">
+            {formatTimerClock(displaySeconds)}
+          </div>
+
+          <div className="text-xs text-[var(--text-muted)] mt-2.5 flex items-center gap-2">
+            <span>{isRunning ? 'В фокусе…' : elapsedSec > 0 ? 'На паузе' : 'Готов к учёбе'}</span>
+            {mode === 'pomodoro' && completedCycles > 0 && <span>• Помодоро: {completedCycles}</span>}
+          </div>
+
+          {/* _TimeStatusRow */}
+          <div className="w-full mt-6 pt-4 border-t border-[var(--border-subtle)] flex items-center justify-between gap-4 text-xs">
+            <div className="text-left">
+              <span className="text-[var(--text-muted)]">Сегодня: </span>
+              <span className="font-mono-num font-semibold text-[var(--text-primary)]">
+                {formatDuration(todaySec)}
               </span>
-            )}
-            <div className="text-5xl sm:text-6xl font-semibold font-mono-num tracking-tight">
-              {formatTimerClock(displaySeconds)}
             </div>
-            <div className="text-xs text-[var(--text-muted)] mt-2 flex items-center gap-2">
-              <span>{isRunning ? 'В фокусе…' : elapsedSec > 0 ? 'Пауза' : 'Готов к старту'}</span>
-              {mode === 'pomodoro' && completedCycles > 0 && (
-                <span>• Циклов: {completedCycles}</span>
-              )}
-            </div>
-          </div>
-        </div>
-
-        {/* Primary Controls */}
-        <div className="flex items-center gap-3 mt-6">
-          <button
-            type="button"
-            onClick={resetTimer}
-            title="Сброс (R)"
-            className="w-12 h-12 rounded-2xl glass-card hover:bg-white/10 flex items-center justify-center text-[var(--text-secondary)] hover:text-[var(--text-primary)] transition cursor-pointer"
-          >
-            <RotateCcw className="w-5 h-5" />
-          </button>
-
-          <button
-            type="button"
-            onClick={toggleRun}
-            className="h-14 px-10 rounded-2xl bg-gradient-to-r from-sky-500 to-blue-600 hover:from-sky-400 hover:to-blue-500 text-white font-semibold text-base flex items-center gap-2.5 shadow-xl shadow-sky-500/30 transition cursor-pointer active:scale-[0.98]"
-          >
-            {isRunning ? <Pause className="w-5 h-5 fill-current" /> : <Play className="w-5 h-5 fill-current" />}
-            {isRunning ? 'Пауза' : elapsedSec > 0 ? 'Продолжить' : 'Старт'}
-          </button>
-
-          <button
-            type="button"
-            disabled={elapsedSec < 5 || saving || (mode === 'pomodoro' && phase !== 'focus')}
-            onClick={() => saveSession(elapsedSec)}
-            title="Завершить и сохранить сессию"
-            className="h-12 px-4 rounded-2xl bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-400/30 text-emerald-300 font-medium text-sm flex items-center gap-1.5 transition cursor-pointer disabled:opacity-35 disabled:cursor-not-allowed"
-          >
-            <Check className="w-4 h-4" />
-            <span className="hidden sm:inline">Сохранить</span>
-          </button>
-        </div>
-
-        <p className="text-[11px] text-[var(--text-muted)] mt-3">
-          Горячие клавиши: <kbd className="px-1.5 py-0.5 rounded bg-white/10 font-mono-num">Space</kbd> старт/пауза •{' '}
-          <kbd className="px-1.5 py-0.5 rounded bg-white/10 font-mono-num">R</kbd> сброс
-        </p>
-
-        {/* Session Note Input */}
-        <div className="w-full max-w-md mt-5">
-          <input
-            type="text"
-            value={note}
-            onChange={(e) => setNote(e.target.value)}
-            placeholder="Над чем работаете? (заметка к сессии, необязательно)"
-            className="w-full px-4 py-2.5 rounded-xl bg-black/20 border border-[var(--border-subtle)] focus:border-sky-400/50 focus:outline-none text-sm text-center"
-          />
-        </div>
-
-        {/* Today's Progress Strip */}
-        <div className="w-full mt-6 pt-5 border-t border-[var(--border-subtle)] grid grid-cols-1 sm:grid-cols-3 gap-3">
-          <div className="flex items-center gap-3 px-3.5 py-2.5 rounded-2xl bg-black/20 border border-[var(--border-subtle)]">
-            <div className="w-9 h-9 rounded-xl bg-sky-500/15 text-sky-400 flex items-center justify-center">
-              <Clock className="w-4 h-4" />
-            </div>
-            <div>
-              <div className="text-[11px] text-[var(--text-muted)]">Сегодня</div>
-              <div className="text-sm font-semibold font-mono-num">{formatDuration(todaySec)}</div>
-            </div>
-          </div>
-
-          <div className="flex items-center gap-3 px-3.5 py-2.5 rounded-2xl bg-black/20 border border-[var(--border-subtle)]">
-            <div className="w-9 h-9 rounded-xl bg-amber-500/15 text-amber-400 flex items-center justify-center">
-              <Flame className="w-4 h-4" />
-            </div>
-            <div>
-              <div className="text-[11px] text-[var(--text-muted)]">Текущий стрик</div>
-              <div className="text-sm font-semibold font-mono-num">{stats?.currentStreak || 0} дн.</div>
-            </div>
-          </div>
-
-          <div className="px-3.5 py-2.5 rounded-2xl bg-black/20 border border-[var(--border-subtle)] flex flex-col justify-center">
-            <div className="flex items-center justify-between text-[11px] mb-1.5">
-              <span className="text-[var(--text-muted)]">Цель дня ({stats?.dailyGoalMinutes || 120}м)</span>
-              <span className="font-mono-num text-sky-400 font-medium">{goalPct}%</span>
-            </div>
-            <div className="h-2 rounded-full bg-white/10 overflow-hidden">
-              <div
-                className="h-full rounded-full bg-gradient-to-r from-sky-400 to-blue-500 transition-all duration-500"
-                style={{ width: `${goalPct}%` }}
-              />
+            <div className="flex items-center gap-2 flex-1 max-w-[170px]">
+              <div className="h-1.5 flex-1 rounded-full bg-white/10 overflow-hidden">
+                <div
+                  className="h-full rounded-full bg-[#0EA5EA] transition-all duration-500"
+                  style={{ width: `${goalPct}%` }}
+                />
+              </div>
+              <span className="font-mono-num text-[11px] text-[#38BDF8]">{goalPct}%</span>
             </div>
           </div>
         </div>
       </div>
 
-      {/* Right Column: Subjects + Ambient Sounds + Live Study Toggle */}
-      <div className="lg:col-span-4 space-y-5">
-        {/* Subject Picker Card */}
-        <div className="glass-card rounded-3xl p-5">
-          <div className="flex items-center justify-between mb-3.5">
-            <h2 className="text-sm font-semibold">Предмет</h2>
-            <button
-              type="button"
-              onClick={() => setShowNewSubject(true)}
-              className="text-xs text-sky-400 hover:text-sky-300 flex items-center gap-1 font-medium cursor-pointer"
-            >
-              <Plus className="w-3.5 h-3.5" /> Добавить
-            </button>
-          </div>
+      {/* _TimerButtonRow */}
+      <div className="flex items-center gap-3 mb-6">
+        <button
+          type="button"
+          onClick={resetTimer}
+          title="Сброс (R)"
+          className="w-12 h-12 rounded-full tahoe-card hover:bg-white/10 flex items-center justify-center text-[var(--text-secondary)] hover:text-[var(--text-primary)] transition cursor-pointer"
+        >
+          <RotateCcw className="w-5 h-5" />
+        </button>
 
-          <div className="space-y-2 max-h-60 overflow-y-auto pr-1">
-            {subjects.map((sub) => {
-              const selected = activeSubject?.id === sub.id;
-              return (
-                <div
-                  key={sub.id}
-                  onClick={() => setSelectedSubjectId(sub.id)}
-                  className={`group flex items-center justify-between px-3 py-2.5 rounded-xl border transition cursor-pointer ${
-                    selected
-                      ? 'bg-sky-500/12 border-sky-400/40'
-                      : 'bg-black/15 border-[var(--border-subtle)] hover:bg-white/5'
-                  }`}
-                >
-                  <div className="flex items-center gap-2.5 min-w-0">
-                    <span
-                      className="w-8 h-8 rounded-lg flex items-center justify-center text-base shrink-0"
-                      style={{ backgroundColor: `${sub.color}20` }}
-                    >
-                      {sub.emoji}
-                    </span>
-                    <div className="min-w-0">
-                      <div className="text-sm font-medium truncate">{sub.name}</div>
-                      <div className="text-[11px] text-[var(--text-muted)] font-mono-num">
-                        {formatDuration(sub.total_seconds)} всего
-                      </div>
-                    </div>
-                  </div>
-                  <div className="flex items-center gap-1.5">
-                    <span className="w-2.5 h-2.5 rounded-full" style={{ backgroundColor: sub.color }} />
-                    {subjects.length > 1 && (
-                      <button
-                        type="button"
-                        onClick={(e) => { e.stopPropagation(); handleDeleteSubject(sub.id, sub.name); }}
-                        className="opacity-0 group-hover:opacity-100 p-1 text-[var(--text-muted)] hover:text-rose-400 transition cursor-pointer"
-                        title="Скрыть предмет"
-                      >
-                        <Trash2 className="w-3.5 h-3.5" />
-                      </button>
-                    )}
-                  </div>
-                </div>
-              );
-            })}
-          </div>
-        </div>
+        <button
+          type="button"
+          onClick={toggleRun}
+          className="h-14 px-11 rounded-full bg-[#0EA5EA] hover:bg-[#38BDF8] text-white font-semibold text-base flex items-center gap-2.5 shadow-[0_12px_32px_-8px_rgba(14,165,234,0.65)] transition cursor-pointer active:scale-[0.97]"
+        >
+          {isRunning ? <Pause className="w-5 h-5 fill-current" /> : <Play className="w-5 h-5 fill-current" />}
+          {isRunning ? 'Пауза' : elapsedSec > 0 ? 'Продолжить' : 'Начать'}
+        </button>
 
-        {/* Ambient Sound Mixer */}
-        <div className="glass-card rounded-3xl p-5">
-          <div className="flex items-center justify-between mb-3.5">
-            <h2 className="text-sm font-semibold flex items-center gap-2">
-              {anyAmbientOn ? <Volume2 className="w-4 h-4 text-sky-400" /> : <VolumeX className="w-4 h-4 text-[var(--text-muted)]" />}
-              Фоновые звуки
-            </h2>
-            {anyAmbientOn && (
+        <button
+          type="button"
+          disabled={elapsedSec < 5 || saving || (mode === 'pomodoro' && phase !== 'focus')}
+          onClick={() => saveSession(elapsedSec)}
+          title="Завершить и сохранить"
+          className="w-12 h-12 rounded-full bg-emerald-500/18 hover:bg-emerald-500/30 border border-emerald-400/35 text-emerald-300 flex items-center justify-center transition cursor-pointer disabled:opacity-30 disabled:cursor-not-allowed"
+        >
+          <Check className="w-5 h-5" />
+        </button>
+      </div>
+
+      {/* _SubjectChipsRow */}
+      <div className="w-full mb-4">
+        <div className="flex items-center gap-2 overflow-x-auto no-scrollbar pb-1 px-1">
+          {subjects.map((sub) => {
+            const active = activeSubject?.id === sub.id;
+            return (
               <button
+                key={sub.id}
                 type="button"
-                onClick={() => {
-                  ambientEngine.stopAll();
-                  setVolumes({ rain: 0, brown: 0, cafe: 0, fire: 0, binaural: 0 });
-                }}
-                className="text-xs text-[var(--text-muted)] hover:text-rose-400 cursor-pointer"
+                onClick={() => onSelectSubject(sub.id)}
+                className={`shrink-0 px-3.5 py-2 rounded-2xl text-xs font-medium flex items-center gap-2 border transition cursor-pointer ${
+                  active
+                    ? 'bg-[#0EA5EA]/18 border-[#0EA5EA]/45 text-[var(--text-primary)] shadow-sm'
+                    : 'tahoe-card text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+                }`}
               >
-                Выключить всё
+                <EmojiIcon emoji={sub.emoji} size={16} />
+                <span>{sub.name}</span>
+                <span className="w-2 h-2 rounded-full" style={{ backgroundColor: sub.color }} />
               </button>
-            )}
-          </div>
+            );
+          })}
+          <button
+            type="button"
+            onClick={() => setShowNewSubject(true)}
+            className="shrink-0 px-3.5 py-2 rounded-2xl text-xs font-medium flex items-center gap-1.5 tahoe-card text-[#38BDF8] hover:bg-[#0EA5EA]/15 transition cursor-pointer"
+          >
+            <Plus className="w-3.5 h-3.5" />
+            <span>Предмет</span>
+          </button>
+        </div>
+      </div>
 
-          <div className="space-y-2.5">
-            {AMBIENT_TRACKS.map((track) => {
-              const vol = volumes[track.id];
-              const active = vol > 0;
-              return (
-                <div
-                  key={track.id}
-                  className={`px-3 py-2 rounded-xl border transition ${
-                    active
-                      ? 'bg-sky-500/10 border-sky-400/30'
-                      : 'bg-black/15 border-[var(--border-subtle)]'
-                  }`}
-                >
-                  <div className="flex items-center justify-between gap-2">
+      {/* Session Note */}
+      <input
+        type="text"
+        value={note}
+        onChange={(e) => setNote(e.target.value)}
+        placeholder="Заметка к сессии (необязательно)…"
+        className="w-full max-w-[440px] px-4 py-2.5 rounded-2xl tahoe-card focus:border-[#0EA5EA]/50 focus:outline-none text-xs text-center"
+      />
+
+      {/* ====== Ambient Sounds Bottom Sheet ====== */}
+      {showSoundSheet && (
+        <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4">
+          <div className="w-full sm:max-w-md tahoe-card-glow rounded-t-[32px] sm:rounded-[32px] p-6 pb-8">
+            <div className="flex items-center justify-between mb-4">
+              <h3 className="text-base font-semibold">Фоновые звуки</h3>
+              <div className="flex items-center gap-3">
+                {anyAmbientOn && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      ambientEngine.stopAll();
+                      setVolumes({ rain: 0, brown: 0, cafe: 0, fire: 0, binaural: 0 });
+                    }}
+                    className="text-xs text-rose-400 cursor-pointer"
+                  >
+                    Выкл. всё
+                  </button>
+                )}
+                <button type="button" onClick={() => setShowSoundSheet(false)} className="cursor-pointer p-1">
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+            </div>
+            <div className="space-y-3">
+              {AMBIENT_TRACKS.map((track) => {
+                const vol = volumes[track.id];
+                return (
+                  <div
+                    key={track.id}
+                    className="flex items-center justify-between gap-3 px-4 py-3 rounded-2xl bg-black/20 border border-[var(--border-subtle)]"
+                  >
                     <button
                       type="button"
-                      onClick={() => toggleAmbientTrack(track.id)}
-                      className="flex items-center gap-2 text-xs font-medium cursor-pointer"
+                      onClick={() => handleVolumeChange(track.id, vol > 0 ? 0 : 0.55)}
+                      className="flex items-center gap-2.5 text-sm font-medium cursor-pointer"
                     >
                       <span>{track.emoji}</span>
-                      <span className={active ? 'text-sky-300' : 'text-[var(--text-secondary)]'}>
-                        {track.name}
-                      </span>
+                      <span className={vol > 0 ? 'text-[#38BDF8]' : ''}>{track.name}</span>
                     </button>
                     <input
                       type="range"
@@ -649,102 +614,140 @@ export const TimerView: React.FC<Props> = ({
                       step={0.05}
                       value={vol}
                       onChange={(e) => handleVolumeChange(track.id, parseFloat(e.target.value))}
-                      className="w-24 accent-sky-400 cursor-pointer"
+                      className="w-32 accent-[#0EA5EA] cursor-pointer"
                     />
                   </div>
+                );
+              })}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* ====== Pomodoro Duration Sliders & Live Room Sheet ====== */}
+      {showSettingsSheet && (
+        <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4">
+          <div className="w-full sm:max-w-md tahoe-card-glow rounded-t-[32px] sm:rounded-[32px] p-6 pb-8 space-y-5">
+            <div className="flex items-center justify-between">
+              <h3 className="text-base font-semibold">Настройки таймера</h3>
+              <button type="button" onClick={() => setShowSettingsSheet(false)} className="cursor-pointer p-1">
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="space-y-4">
+              <div>
+                <div className="flex justify-between text-xs mb-1.5">
+                  <span className="text-[var(--text-secondary)]">Длительность учёбы</span>
+                  <span className="font-mono-num font-semibold text-[#38BDF8]">{focusMins} мин</span>
                 </div>
-              );
-            })}
+                <input
+                  type="range"
+                  min={5}
+                  max={120}
+                  step={5}
+                  value={focusMins}
+                  onChange={(e) => { setFocusMins(Number(e.target.value)); resetTimer(); }}
+                  className="w-full accent-[#0EA5EA]"
+                />
+              </div>
+
+              <div>
+                <div className="flex justify-between text-xs mb-1.5">
+                  <span className="text-[var(--text-secondary)]">Короткий перерыв</span>
+                  <span className="font-mono-num font-semibold text-emerald-400">{shortBreakMins} мин</span>
+                </div>
+                <input
+                  type="range"
+                  min={1}
+                  max={30}
+                  step={1}
+                  value={shortBreakMins}
+                  onChange={(e) => { setShortBreakMins(Number(e.target.value)); resetTimer(); }}
+                  className="w-full accent-emerald-400"
+                />
+              </div>
+
+              <div>
+                <div className="flex justify-between text-xs mb-1.5">
+                  <span className="text-[var(--text-secondary)]">Длинный перерыв</span>
+                  <span className="font-mono-num font-semibold text-emerald-400">{longBreakMins} мин</span>
+                </div>
+                <input
+                  type="range"
+                  min={5}
+                  max={45}
+                  step={5}
+                  value={longBreakMins}
+                  onChange={(e) => { setLongBreakMins(Number(e.target.value)); resetTimer(); }}
+                  className="w-full accent-emerald-400"
+                />
+              </div>
+
+              {rooms.length > 0 && (
+                <div className="pt-2 border-t border-[var(--border-subtle)]">
+                  <label className="block text-xs text-[var(--text-secondary)] mb-1.5">
+                    Комната Live Study
+                  </label>
+                  <select
+                    value={selectedRoomId}
+                    onChange={(e) => setSelectedRoomId(e.target.value)}
+                    className="w-full px-3.5 py-2.5 rounded-2xl bg-black/25 border border-[var(--border-subtle)] text-xs"
+                  >
+                    {rooms.map((r) => (
+                      <option key={r.id} value={r.id} className="bg-slate-900">
+                        {r.emoji} {r.name} ({r.active_count} онлайн)
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              )}
+            </div>
           </div>
         </div>
+      )}
 
-        {/* Live Study Broadcast Card */}
-        <div className="glass-card rounded-3xl p-5">
-          <div className="flex items-center justify-between mb-3">
-            <h2 className="text-sm font-semibold flex items-center gap-2">
-              <Radio className={`w-4 h-4 ${isRunning && liveEnabled ? 'text-emerald-400 animate-pulse' : 'text-[var(--text-muted)]'}`} />
-              Live Study
-            </h2>
-            <button
-              type="button"
-              onClick={() => setLiveEnabled((v) => !v)}
-              className={`px-2.5 py-1 rounded-full text-xs font-medium transition cursor-pointer ${
-                liveEnabled
-                  ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-400/30'
-                  : 'bg-white/5 text-[var(--text-muted)] border border-[var(--border-subtle)]'
-              }`}
-            >
-              {liveEnabled ? 'Включено' : 'Скрыто'}
-            </button>
-          </div>
-          <p className="text-xs text-[var(--text-secondary)] mb-3">
-            Когда таймер запущен, друзья видят ваш предмет и могут подбодрить.
-          </p>
-          {rooms.length > 0 && (
-            <select
-              value={selectedRoomId}
-              onChange={(e) => setSelectedRoomId(e.target.value)}
-              disabled={!liveEnabled}
-              className="w-full px-3 py-2 rounded-xl bg-black/25 border border-[var(--border-subtle)] text-xs focus:outline-none focus:border-sky-400/50 disabled:opacity-50"
-            >
-              {rooms.map((r) => (
-                <option key={r.id} value={r.id} className="bg-slate-900">
-                  {r.emoji} {r.name} ({r.active_count} онлайн)
-                </option>
-              ))}
-            </select>
-          )}
-        </div>
-      </div>
-
-      {/* New Subject Modal */}
+      {/* ====== AddSubjectSheet ====== */}
       {showNewSubject && (
-        <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-sm flex items-center justify-center p-4">
-          <div className="w-full max-w-sm glass-card-glow rounded-3xl p-6">
+        <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4">
+          <div className="w-full sm:max-w-md tahoe-card-glow rounded-t-[32px] sm:rounded-[32px] p-6 pb-8">
             <div className="flex items-center justify-between mb-4">
               <h3 className="text-base font-semibold">Новый предмет</h3>
-              <button
-                type="button"
-                onClick={() => setShowNewSubject(false)}
-                className="p-1 text-[var(--text-muted)] hover:text-[var(--text-primary)] cursor-pointer"
-              >
+              <button type="button" onClick={() => setShowNewSubject(false)} className="cursor-pointer p-1">
                 <X className="w-4 h-4" />
               </button>
             </div>
             <form onSubmit={handleCreateSubject} className="space-y-4">
+              <input
+                type="text"
+                autoFocus
+                required
+                value={newSubName}
+                onChange={(e) => setNewSubName(e.target.value)}
+                placeholder="Название предмета"
+                className="w-full px-4 py-3 rounded-2xl bg-black/25 border border-[var(--border-subtle)] focus:border-[#0EA5EA]/60 focus:outline-none text-sm"
+              />
               <div>
-                <label className="block text-xs text-[var(--text-secondary)] mb-1">Название</label>
-                <input
-                  type="text"
-                  autoFocus
-                  required
-                  value={newSubName}
-                  onChange={(e) => setNewSubName(e.target.value)}
-                  placeholder="Например: Физика"
-                  className="w-full px-3.5 py-2.5 rounded-xl bg-black/25 border border-[var(--border-subtle)] focus:border-sky-400/60 focus:outline-none text-sm"
-                />
-              </div>
-              <div>
-                <label className="block text-xs text-[var(--text-secondary)] mb-1.5">Иконка</label>
-                <div className="flex flex-wrap gap-1.5">
-                  {SUBJECT_EMOJIS.map((em) => (
+                <div className="text-xs text-[var(--text-secondary)] mb-2">Иконка</div>
+                <div className="grid grid-cols-8 gap-1.5">
+                  {ECLIPSA_SUBJECT_EMOJIS.slice(0, 16).map((em) => (
                     <button
                       key={em}
                       type="button"
                       onClick={() => setNewSubEmoji(em)}
-                      className={`w-9 h-9 rounded-xl text-base flex items-center justify-center transition cursor-pointer ${
-                        newSubEmoji === em ? 'bg-sky-500/25 ring-1 ring-sky-400' : 'bg-black/20 hover:bg-white/10'
+                      className={`h-10 rounded-xl flex items-center justify-center transition cursor-pointer ${
+                        newSubEmoji === em ? 'bg-[#0EA5EA]/25 ring-1 ring-[#0EA5EA]' : 'bg-black/20 hover:bg-white/10'
                       }`}
                     >
-                      {em}
+                      <EmojiIcon emoji={em} size={22} />
                     </button>
                   ))}
                 </div>
               </div>
               <div>
-                <label className="block text-xs text-[var(--text-secondary)] mb-1.5">Цвет</label>
-                <div className="flex flex-wrap gap-2">
-                  {SUBJECT_COLORS.map((c) => (
+                <div className="text-xs text-[var(--text-secondary)] mb-2">Цвет</div>
+                <div className="flex gap-2.5">
+                  {ECLIPSA_SUBJECT_COLORS.map((c) => (
                     <button
                       key={c}
                       type="button"
@@ -759,9 +762,9 @@ export const TimerView: React.FC<Props> = ({
               </div>
               <button
                 type="submit"
-                className="w-full py-2.5 rounded-xl bg-sky-500 hover:bg-sky-400 text-white font-semibold text-sm transition cursor-pointer"
+                className="w-full py-3 rounded-2xl bg-[#0EA5EA] hover:bg-[#38BDF8] text-white font-semibold text-sm cursor-pointer"
               >
-                Создать предмет
+                Добавить предмет
               </button>
             </form>
           </div>

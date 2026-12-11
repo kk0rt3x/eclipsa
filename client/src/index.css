@@ -1,39 +1,44 @@
 @import "tailwindcss";
 
 :root {
-  --bg-canvas: #07090f;
-  --bg-surface: rgba(15, 21, 36, 0.78);
-  --bg-surface-solid: #0f1524;
-  --bg-elevated: rgba(23, 32, 54, 0.85);
-  --border-subtle: rgba(148, 163, 184, 0.13);
-  --border-glow: rgba(56, 189, 248, 0.25);
-  --text-primary: #f1f5f9;
-  --text-secondary: #94a3b8;
-  --text-muted: #64748b;
-  --accent: #38bdf8;
-  --accent-strong: #0ea5e9;
+  --bg-canvas: #06080d;
+  --bg-surface: rgba(18, 22, 33, 0.72);
+  --bg-surface-solid: #121621;
+  --bg-elevated: rgba(28, 34, 50, 0.8);
+  --bg-dock: rgba(20, 25, 38, 0.72);
+  --border-subtle: rgba(255, 255, 255, 0.08);
+  --border-specular: rgba(255, 255, 255, 0.16);
+  --border-glow: rgba(14, 165, 234, 0.35);
+  --text-primary: #f5f7fb;
+  --text-secondary: #98a2b3;
+  --text-muted: #667085;
+  --accent: #0ea5ea;
+  --accent-soft: rgba(14, 165, 234, 0.16);
 }
 
 html.light {
-  --bg-canvas: #f4f7fb;
-  --bg-surface: rgba(255, 255, 255, 0.88);
+  --bg-canvas: #f2f4f8;
+  --bg-surface: rgba(255, 255, 255, 0.78);
   --bg-surface-solid: #ffffff;
-  --bg-elevated: rgba(241, 245, 249, 0.9);
-  --border-subtle: rgba(15, 23, 42, 0.08);
-  --border-glow: rgba(2, 132, 199, 0.25);
-  --text-primary: #0f172a;
-  --text-secondary: #475569;
-  --text-muted: #94a3b8;
-  --accent: #0284c7;
-  --accent-strong: #0369a1;
+  --bg-elevated: rgba(241, 244, 249, 0.92);
+  --bg-dock: rgba(255, 255, 255, 0.78);
+  --border-subtle: rgba(15, 23, 42, 0.07);
+  --border-specular: rgba(255, 255, 255, 0.9);
+  --border-glow: rgba(14, 165, 234, 0.35);
+  --text-primary: #0d1117;
+  --text-secondary: #526071;
+  --text-muted: #8b95a5;
+  --accent: #0ea5ea;
+  --accent-soft: rgba(14, 165, 234, 0.12);
 }
 
 body {
-  font-family: 'Geist', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+  font-family: 'Geist', -apple-system, BlinkMacSystemFont, 'SF Pro Display', 'Segoe UI', sans-serif;
   background-color: var(--bg-canvas);
   color: var(--text-primary);
   min-height: 100vh;
   overflow-x: hidden;
+  -webkit-tap-highlight-color: transparent;
 }
 
 .font-mono-num {
@@ -41,34 +46,78 @@ body {
   font-variant-numeric: tabular-nums;
 }
 
-.eclipse-bg {
-  background-image:
-    radial-gradient(600px circle at 15% -5%, rgba(56, 189, 248, 0.12), transparent 60%),
-    radial-gradient(500px circle at 85% 10%, rgba(37, 99, 235, 0.10), transparent 55%);
-}
-
-html.light .eclipse-bg {
-  background-image:
-    radial-gradient(600px circle at 15% -5%, rgba(14, 165, 233, 0.09), transparent 60%),
-    radial-gradient(500px circle at 85% 10%, rgba(37, 99, 235, 0.06), transparent 55%);
-}
-
-.glass-card {
+/* Liquid Glass card (macOS Tahoe / iOS 26 style) */
+.tahoe-card {
   background: var(--bg-surface);
   border: 1px solid var(--border-subtle);
-  backdrop-filter: blur(18px);
-  -webkit-backdrop-filter: blur(18px);
+  box-shadow:
+    inset 0 1px 0 var(--border-specular),
+    0 10px 30px -15px rgba(0, 0, 0, 0.5);
+  backdrop-filter: blur(24px) saturate(160%);
+  -webkit-backdrop-filter: blur(24px) saturate(160%);
 }
 
-.glass-card-glow {
+html.light .tahoe-card {
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.95),
+    0 8px 24px -12px rgba(15, 23, 42, 0.09);
+}
+
+.tahoe-card-glow {
   background: var(--bg-surface);
   border: 1px solid var(--border-glow);
-  backdrop-filter: blur(18px);
-  -webkit-backdrop-filter: blur(18px);
-  box-shadow: 0 0 36px -12px rgba(56, 189, 248, 0.22);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.16),
+    0 0 42px -14px rgba(14, 165, 234, 0.35);
+  backdrop-filter: blur(24px) saturate(170%);
+  -webkit-backdrop-filter: blur(24px) saturate(170%);
 }
 
-/* Custom sleek scrollbar */
+/* Floating Liquid Glass Bottom Dock */
+.liquid-dock {
+  background: var(--bg-dock);
+  border: 1px solid var(--border-specular);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.2),
+    0 20px 50px -12px rgba(0, 0, 0, 0.65);
+  backdrop-filter: blur(28px) saturate(200%);
+  -webkit-backdrop-filter: blur(28px) saturate(200%);
+}
+
+html.light .liquid-dock {
+  border-color: rgba(15, 23, 42, 0.09);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 1),
+    0 16px 40px -12px rgba(15, 23, 42, 0.18);
+}
+
+/* Top Dynamic-Island-style Pill */
+.island-pill {
+  background: rgba(14, 18, 28, 0.85);
+  border: 1px solid rgba(255, 255, 255, 0.11);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.12),
+    0 8px 24px -8px rgba(0, 0, 0, 0.6);
+  backdrop-filter: blur(20px) saturate(160%);
+  -webkit-backdrop-filter: blur(20px) saturate(160%);
+}
+
+html.light .island-pill {
+  background: rgba(255, 255, 255, 0.88);
+  border-color: rgba(15, 23, 42, 0.08);
+  box-shadow: 0 8px 20px -10px rgba(15, 23, 42, 0.14);
+}
+
+/* Hide scrollbars on chip rows */
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+
+/* Subtle custom scrollbars */
 ::-webkit-scrollbar {
   width: 6px;
   height: 6px;
@@ -77,9 +126,6 @@ html.light .eclipse-bg {
   background: transparent;
 }
 ::-webkit-scrollbar-thumb {
-  background: rgba(148, 163, 184, 0.25);
+  background: rgba(148, 163, 184, 0.22);
   border-radius: 9999px;
-}
-::-webkit-scrollbar-thumb:hover {
-  background: rgba(148, 163, 184, 0.4);
 }

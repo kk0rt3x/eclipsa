@@ -1,9 +1,5 @@
 import React, { useEffect, useState } from 'react';
 import {
-  Radio,
-  Trophy,
-  Users,
-  Layers,
   Search,
   UserPlus,
   Check,
@@ -32,6 +28,7 @@ import {
   sendFriendRequest,
   sendNudge,
 } from '../api';
+import { TahoePageHeader, TahoeSegmentedControl } from './TahoePrimitives';
 import type {
   FriendItem,
   FriendRequestItem,
@@ -253,44 +250,30 @@ export const SocialView: React.FC<Props> = ({ user, liveRefreshKey, onNotify, on
 
   return (
     <div className="space-y-5">
-      {/* Sub-tab Navigation */}
-      <div className="flex flex-wrap items-center gap-2">
-        {([
-          { id: 'live', label: 'Live Study', icon: Radio, badge: studying.length },
-          { id: 'leaderboard', label: 'Лидерборд', icon: Trophy },
-          { id: 'friends', label: 'Друзья', icon: Users, badge: incoming.length || undefined },
-          { id: 'groups', label: 'Группы', icon: Layers },
-        ] as const).map((t) => {
-          const Icon = t.icon;
-          const active = subTab === t.id;
-          return (
-            <button
-              key={t.id}
-              type="button"
-              onClick={() => setSubTab(t.id)}
-              className={`px-4 py-2 rounded-2xl text-sm font-medium flex items-center gap-2 transition cursor-pointer border ${
-                active
-                  ? 'bg-sky-500/20 border-sky-400/40 text-sky-300'
-                  : 'glass-card text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
-              }`}
-            >
-              <Icon className={`w-4 h-4 ${t.id === 'live' && active ? 'text-emerald-400' : ''}`} />
-              {t.label}
-              {'badge' in t && t.badge ? (
-                <span className="px-1.5 py-0.5 text-[10px] font-mono-num rounded-full bg-sky-500/25 text-sky-200">
-                  {t.badge}
-                </span>
-              ) : null}
-            </button>
-          );
-        })}
+      <TahoePageHeader
+        title="Друзья"
+        subtitle="Учитесь вместе, соревнуйтесь и делитесь прогрессом"
+      />
+
+      {/* TahoeSegmentedControl Sub-tab Navigation */}
+      <div className="overflow-x-auto no-scrollbar">
+        <TahoeSegmentedControl
+          value={subTab}
+          onChange={setSubTab}
+          options={[
+            { id: 'live', label: 'Онлайн', badge: studying.length || undefined },
+            { id: 'leaderboard', label: 'Рейтинг' },
+            { id: 'friends', label: 'Друзья', badge: incoming.length || undefined },
+            { id: 'groups', label: 'Группы' },
+          ]}
+        />
       </div>
 
       {/* ================= LIVE STUDY ================= */}
       {subTab === 'live' && (
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
           {/* Rooms */}
-          <div className="lg:col-span-4 glass-card rounded-3xl p-5 space-y-3">
+          <div className="lg:col-span-4 tahoe-card rounded-3xl p-5 space-y-3">
             <div className="flex items-center justify-between">
               <h2 className="text-sm font-semibold">Комнаты фокуса</h2>
               <button
@@ -345,7 +328,7 @@ export const SocialView: React.FC<Props> = ({ user, liveRefreshKey, onNotify, on
           </div>
 
           {/* Currently Studying Feed */}
-          <div className="lg:col-span-8 glass-card rounded-3xl p-6">
+          <div className="lg:col-span-8 tahoe-card rounded-3xl p-6">
             <div className="flex items-center justify-between mb-4">
               <div>
                 <h2 className="text-base font-semibold flex items-center gap-2">
@@ -427,7 +410,7 @@ export const SocialView: React.FC<Props> = ({ user, liveRefreshKey, onNotify, on
 
       {/* ================= LEADERBOARD ================= */}
       {subTab === 'leaderboard' && (
-        <div className="glass-card rounded-3xl p-6">
+        <div className="tahoe-card rounded-3xl p-6">
           <div className="flex flex-wrap items-center justify-between gap-3 mb-5">
             <div>
               <h2 className="text-base font-semibold">Рейтинг среди друзей</h2>
@@ -512,7 +495,7 @@ export const SocialView: React.FC<Props> = ({ user, liveRefreshKey, onNotify, on
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
           {/* Search & Requests */}
           <div className="lg:col-span-5 space-y-5">
-            <div className="glass-card rounded-3xl p-5">
+            <div className="tahoe-card rounded-3xl p-5">
               <h2 className="text-sm font-semibold mb-3">Найти друзей</h2>
               <div className="relative">
                 <Search className="w-4 h-4 text-[var(--text-muted)] absolute left-3.5 top-1/2 -translate-y-1/2" />
@@ -564,7 +547,7 @@ export const SocialView: React.FC<Props> = ({ user, liveRefreshKey, onNotify, on
             </div>
 
             {incoming.length > 0 && (
-              <div className="glass-card-glow rounded-3xl p-5">
+              <div className="tahoe-card-glow rounded-3xl p-5">
                 <h2 className="text-sm font-semibold mb-3">Входящие запросы ({incoming.length})</h2>
                 <div className="space-y-2.5">
                   {incoming.map((req) => (
@@ -610,7 +593,7 @@ export const SocialView: React.FC<Props> = ({ user, liveRefreshKey, onNotify, on
           </div>
 
           {/* Friends List */}
-          <div className="lg:col-span-7 glass-card rounded-3xl p-6">
+          <div className="lg:col-span-7 tahoe-card rounded-3xl p-6">
             <h2 className="text-sm font-semibold mb-4">Мои друзья ({friends.length})</h2>
             {friends.length === 0 ? (
               <div className="py-10 text-center text-xs text-[var(--text-muted)]">
@@ -687,7 +670,7 @@ export const SocialView: React.FC<Props> = ({ user, liveRefreshKey, onNotify, on
           </div>
 
           {groups.length === 0 ? (
-            <div className="glass-card rounded-3xl p-10 text-center text-sm text-[var(--text-muted)]">
+            <div className="tahoe-card rounded-3xl p-10 text-center text-sm text-[var(--text-muted)]">
               У вас пока нет учебных групп. Создайте свою или вступите по коду!
             </div>
           ) : (
@@ -696,7 +679,7 @@ export const SocialView: React.FC<Props> = ({ user, liveRefreshKey, onNotify, on
                 const goalSec = g.weekly_goal_hours * 3600;
                 const pct = Math.min(100, Math.round((g.groupWeekSeconds / Math.max(1, goalSec)) * 100));
                 return (
-                  <div key={g.id} className="glass-card rounded-3xl p-6 space-y-4">
+                  <div key={g.id} className="tahoe-card rounded-3xl p-6 space-y-4">
                     <div className="flex items-start justify-between gap-3">
                       <div className="flex items-center gap-3">
                         <div className="w-12 h-12 rounded-2xl bg-sky-500/15 border border-sky-400/30 flex items-center justify-center text-2xl">
@@ -773,7 +756,7 @@ export const SocialView: React.FC<Props> = ({ user, liveRefreshKey, onNotify, on
       {/* New Room Modal */}
       {showNewRoom && (
         <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-sm flex items-center justify-center p-4">
-          <div className="w-full max-w-sm glass-card-glow rounded-3xl p-6">
+          <div className="w-full max-w-sm tahoe-card-glow rounded-3xl p-6">
             <div className="flex items-center justify-between mb-4">
               <h3 className="text-base font-semibold">Новая комната Live Study</h3>
               <button type="button" onClick={() => setShowNewRoom(false)} className="cursor-pointer">
@@ -819,7 +802,7 @@ export const SocialView: React.FC<Props> = ({ user, liveRefreshKey, onNotify, on
       {/* New Group Modal */}
       {showNewGroup && (
         <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-sm flex items-center justify-center p-4">
-          <div className="w-full max-w-sm glass-card-glow rounded-3xl p-6">
+          <div className="w-full max-w-sm tahoe-card-glow rounded-3xl p-6">
             <div className="flex items-center justify-between mb-4">
               <h3 className="text-base font-semibold">Новая учебная группа</h3>
               <button type="button" onClick={() => setShowNewGroup(false)} className="cursor-pointer">
