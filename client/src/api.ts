@@ -163,13 +163,6 @@ async function ensureProfile(authUser: { id: string; email?: string; user_metada
 
   if (error) throw new Error(error.message);
 
-  // Create 3 starter subjects for the new user
-  await supabase.from('eclipsa_subjects').insert([
-    { user_id: authUser.id, name: 'Алгоритмы и код', emoji: '💻', color: '#38BDF8', target_hours: 15 },
-    { user_id: authUser.id, name: 'Математика', emoji: '📐', color: '#818CF8', target_hours: 12 },
-    { user_id: authUser.id, name: 'Английский язык', emoji: '🌍', color: '#34D399', target_hours: 8 },
-  ]);
-
   return {
     ...created,
     email: authUser.email || '',
