@@ -13,11 +13,21 @@ import {
   Trash2,
   X,
 } from 'lucide-react';
-import { api, formatDuration, formatTimerClock } from '../api';
+import {
+  archiveSubject,
+  createSubject,
+  formatDuration,
+  formatTimerClock,
+  keepaliveLiveSession,
+  saveStudySession,
+  startLiveSession,
+  stopLiveSession,
+} from '../api';
 import { AMBIENT_TRACKS, ambientEngine, playCompletionChime, type AmbientId } from '../ambient';
-import type { LiveRoom, StatsSummary, Subject } from '../types';
+import type { LiveRoom, StatsSummary, Subject, User } from '../types';
 
 interface Props {
+  user: User;
   subjects: Subject[];
   stats: StatsSummary | null;
   rooms: LiveRoom[];
@@ -38,6 +48,7 @@ const SUBJECT_EMOJIS = ['💻', '📐', '📚', '🌍', '🎨', '🧬', '⚡', '
 const SUBJECT_COLORS = ['#38BDF8', '#818CF8', '#34D399', '#F472B6', '#FBBF24', '#FB7185', '#A78BFA', '#2DD4BF'];
 
 export const TimerView: React.FC<Props> = ({
+  user,
   subjects,
   stats,
   rooms,
@@ -135,29 +146,26 @@ export const TimerView: React.FC<Props> = ({
   // Live Study start / keepalive / stop
   useEffect(() => {
     if (!isRunning || !liveEnabled || (mode === 'pomodoro' && phase !== 'focus')) {
-      api('/api/live/stop', { method: 'POST' }).catch(() => {});
+      stopLiveSession().catch(() => {});
       return;
     }
     const sub = activeSubject;
-    api('/api/live/start', {
-      method: 'POST',
-      body: JSON.stringify({
-        subjectName: sub?.name || 'Учёба',
-        subjectEmoji: sub?.emoji || '📚',
-        subjectColor: sub?.color || '#38BDF8',
-        mode,
-        roomId: selectedRoomId || null,
-      }),
+    startLiveSession(user.id, {
+      subjectName: sub?.name || 'Учёба',
+      subjectEmoji: sub?.emoji || '📚',
+      subjectColor: sub?.color || '#38BDF8',
+      mode,
+      roomId: selectedRoomId || null,
     }).catch(() => {});
 
     const ping = window.setInterval(() => {
-      api('/api/live/keepalive', { method: 'POST' }).catch(() => {});
+      keepaliveLiveSession(user.id).catch(() => {});
     }, 30000);
 
     return () => {
       window.clearInterval(ping);
     };
-  }, [isRunning, liveEnabled, mode, phase, activeSubject?.id, selectedRoomId]);
+  }, [isRunning, liveEnabled, mode, phase, activeSubject?.id, selectedRoomId, user.id]);
 
   // Keyboard shortcuts (Space to toggle, R to reset when not typing in input)
   useEffect(() => {
@@ -203,7 +211,7 @@ export const TimerView: React.FC<Props> = ({
     setIsRunning(false);
     setElapsedSec(0);
     setSessionStartedAt(null);
-    api('/api/live/stop', { method: 'POST' }).catch(() => {});
+    stopLiveSession().catch(() => {});
   };
 
   const saveSession = async (durationSec: number) => {
@@ -214,19 +222,16 @@ export const TimerView: React.FC<Props> = ({
     setSaving(true);
     try {
       const sub = stateRef.current.activeSubject;
-      await api('/api/sessions', {
-        method: 'POST',
-        body: JSON.stringify({
-          subjectId: sub?.id || null,
-          subjectName: sub?.name || 'Учёба',
-          subjectEmoji: sub?.emoji || '📚',
-          subjectColor: sub?.color || '#38BDF8',
-          mode: stateRef.current.mode,
-          startedAt: stateRef.current.sessionStartedAt || new Date(Date.now() - durationSec * 1000).toISOString(),
-          endedAt: new Date().toISOString(),
-          durationSeconds: durationSec,
-          note: stateRef.current.note,
-        }),
+      await saveStudySession(user.id, {
+        subjectId: sub?.id || null,
+        subjectName: sub?.name || 'Учёба',
+        subjectEmoji: sub?.emoji || '📚',
+        subjectColor: sub?.color || '#38BDF8',
+        mode: stateRef.current.mode,
+        startedAt: stateRef.current.sessionStartedAt || new Date(Date.now() - durationSec * 1000).toISOString(),
+        endedAt: new Date().toISOString(),
+        durationSeconds: durationSec,
+        note: stateRef.current.note,
       });
       playCompletionChime();
       onNotify(`Сессия сохранена: ${formatDuration(durationSec)} (${sub?.name || 'Учёба'})`);
@@ -274,19 +279,16 @@ export const TimerView: React.FC<Props> = ({
     e.preventDefault();
     if (!newSubName.trim()) return;
     try {
-      const res = await api<{ subject: Subject }>('/api/subjects', {
-        method: 'POST',
-        body: JSON.stringify({
-          name: newSubName.trim(),
-          emoji: newSubEmoji,
-          color: newSubColor,
-        }),
+      const sub = await createSubject(user.id, {
+        name: newSubName.trim(),
+        emoji: newSubEmoji,
+        color: newSubColor,
       });
-      setSelectedSubjectId(res.subject.id);
+      setSelectedSubjectId(sub.id);
       setNewSubName('');
       setShowNewSubject(false);
       onRefreshData();
-      onNotify(`Предмет «${res.subject.name}» добавлен`);
+      onNotify(`Предмет «${sub.name}» добавлен`);
     } catch (err) {
       onNotify(err instanceof Error ? err.message : 'Ошибка');
     }
@@ -294,7 +296,7 @@ export const TimerView: React.FC<Props> = ({
 
   const handleDeleteSubject = async (id: string, name: string) => {
     try {
-      await api(`/api/subjects/${id}`, { method: 'DELETE' });
+      await archiveSubject(id);
       if (selectedSubjectId === id) setSelectedSubjectId('');
       onRefreshData();
       onNotify(`Предмет «${name}» скрыт`);

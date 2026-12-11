@@ -1,6 +1,13 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { Timer, BarChart3, Users, Sun, Moon, LogOut, Flame } from 'lucide-react';
-import { api, getToken, setToken } from './api';
+import {
+  fetchLiveRooms,
+  fetchStatsSummary,
+  fetchSubjects,
+  getCurrentUser,
+  signOutUser,
+} from './api';
+import { supabase } from './supabase';
 import { ambientEngine } from './ambient';
 import { AuthScreen } from './components/AuthScreen';
 import { TimerView } from './components/TimerView';
@@ -47,61 +54,66 @@ export function App() {
     localStorage.setItem('eclipsa_theme', theme);
   }, [theme]);
 
-  // Check existing session
+  // Check existing Supabase session
   useEffect(() => {
-    const token = getToken();
-    if (!token) {
-      setBooting(false);
-      return;
-    }
-    api<{ user: User }>('/api/auth/me')
-      .then((res) => setUser(res.user))
-      .catch(() => setToken(null))
+    getCurrentUser()
+      .then((u) => setUser(u))
+      .catch(() => setUser(null))
       .finally(() => setBooting(false));
   }, []);
 
   const refreshData = useCallback(async () => {
+    if (!user) return;
     try {
-      const [subRes, statRes, roomRes] = await Promise.all([
-        api<{ subjects: Subject[] }>('/api/subjects'),
-        api<StatsSummary>('/api/stats/summary'),
-        api<{ rooms: LiveRoom[] }>('/api/live/rooms'),
+      const [subs, statRes, roomRes] = await Promise.all([
+        fetchSubjects(user.id),
+        fetchStatsSummary(user.id, user.daily_goal_minutes),
+        fetchLiveRooms(),
       ]);
-      setSubjects(subRes.subjects);
+      setSubjects(subs);
       setStats(statRes);
-      setRooms(roomRes.rooms);
+      setRooms(roomRes);
     } catch {
       // ignore
     }
-  }, []);
+  }, [user]);
 
   useEffect(() => {
     if (user) refreshData();
   }, [user, refreshData]);
 
-  // WebSocket for real-time Live Study & Nudges
+  // Supabase Realtime for Live Study & Nudges
   useEffect(() => {
     if (!user) return;
-    const token = getToken();
-    if (!token) return;
-    const proto = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
-    const ws = new WebSocket(`${proto}//${window.location.host}/ws?token=${encodeURIComponent(token)}`);
-
-    ws.onmessage = (event) => {
-      try {
-        const msg = JSON.parse(event.data);
-        if (msg.type === 'live_update') {
-          setLiveRefreshKey((k) => k + 1);
-        } else if (msg.type === 'nudge' && msg.payload) {
-          notify(`${msg.payload.from?.avatar_emoji || '👋'} ${msg.payload.from?.display_name}: ${msg.payload.message}`);
+    const channel = supabase
+      .channel('eclipsa-live-realtime')
+      .on(
+        'postgres_changes',
+        { event: '*', schema: 'public', table: 'eclipsa_live_sessions' },
+        () => setLiveRefreshKey((k) => k + 1)
+      )
+      .on(
+        'postgres_changes',
+        { event: '*', schema: 'public', table: 'eclipsa_live_rooms' },
+        () => setLiveRefreshKey((k) => k + 1)
+      )
+      .on(
+        'postgres_changes',
+        {
+          event: 'INSERT',
+          schema: 'public',
+          table: 'eclipsa_nudges',
+          filter: `to_user_id=eq.${user.id}`,
+        },
+        (payload) => {
+          const msg = (payload.new as { message?: string })?.message || 'Так держать! 🔥';
+          notify(`👋 Вас подбодрили: ${msg}`);
         }
-      } catch {
-        // ignore
-      }
-    };
+      )
+      .subscribe();
 
     return () => {
-      ws.close();
+      supabase.removeChannel(channel);
     };
   }, [user, notify]);
 
@@ -118,10 +130,9 @@ export function App() {
     return () => window.removeEventListener('keydown', onKey);
   }, []);
 
-  const handleLogout = () => {
+  const handleLogout = async () => {
     ambientEngine.stopAll();
-    api('/api/live/stop', { method: 'POST' }).catch(() => {});
-    setToken(null);
+    await signOutUser();
     setUser(null);
   };
 
@@ -220,9 +231,9 @@ export function App() {
 
       {/* Main Content */}
       <main className="max-w-6xl mx-auto px-4 sm:px-6 pt-6">
-        {/* Keep TimerView mounted (hidden when on other tabs) so running timer & ambient audio never reset when checking Stats or Social! */}
         <div className={tab === 'timer' ? 'block' : 'hidden'}>
           <TimerView
+            user={user}
             subjects={subjects}
             stats={stats}
             rooms={rooms}
@@ -232,7 +243,7 @@ export function App() {
         </div>
 
         {tab === 'stats' && (
-          <StatsView stats={stats} onRefreshData={refreshData} onNotify={notify} />
+          <StatsView user={user} stats={stats} onRefreshData={refreshData} onNotify={notify} />
         )}
 
         {tab === 'social' && (
@@ -247,7 +258,7 @@ export function App() {
 
       {/* Toast Notification */}
       {toast && (
-        <div className="fixed bottom-5 right-5 z-50 glass-card-glow px-4 py-3 rounded-2xl text-sm font-medium text-sky-200 shadow-2xl animate-bounce">
+        <div className="fixed bottom-5 right-5 z-50 glass-card-glow px-4 py-3 rounded-2xl text-sm font-medium text-sky-200 shadow-2xl">
           {toast}
         </div>
       )}

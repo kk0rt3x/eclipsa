@@ -14,7 +14,24 @@ import {
   Copy,
   LogOut,
 } from 'lucide-react';
-import { api, formatDuration, formatHoursDecimal, formatTimerClock } from '../api';
+import {
+  createGroup,
+  createLiveRoom,
+  fetchFriendsData,
+  fetchGroups,
+  fetchLeaderboard,
+  fetchLiveRooms,
+  fetchLiveStudying,
+  formatDuration,
+  formatHoursDecimal,
+  formatTimerClock,
+  joinGroupByCode,
+  leaveGroup,
+  respondFriendRequest,
+  searchUsers,
+  sendFriendRequest,
+  sendNudge,
+} from '../api';
 import type {
   FriendItem,
   FriendRequestItem,
@@ -83,14 +100,12 @@ export const SocialView: React.FC<Props> = ({ user, liveRefreshKey, onNotify, on
   const loadLive = async () => {
     try {
       const [rRes, sRes] = await Promise.all([
-        api<{ rooms: LiveRoom[] }>('/api/live/rooms'),
-        api<{ studying: LiveParticipant[] }>(
-          activeRoomId ? `/api/live/studying?roomId=${activeRoomId}` : '/api/live/studying'
-        ),
+        fetchLiveRooms(),
+        fetchLiveStudying(activeRoomId),
       ]);
-      setRooms(rRes.rooms);
-      onRoomsUpdated(rRes.rooms);
-      setStudying(sRes.studying);
+      setRooms(rRes);
+      onRoomsUpdated(rRes);
+      setStudying(sRes);
     } catch {
       // ignore
     }
@@ -98,8 +113,8 @@ export const SocialView: React.FC<Props> = ({ user, liveRefreshKey, onNotify, on
 
   const loadLeaderboard = async () => {
     try {
-      const res = await api<{ entries: LeaderboardEntry[] }>(`/api/leaderboard?period=${lbPeriod}`);
-      setLbEntries(res.entries);
+      const entries = await fetchLeaderboard(user.id, lbPeriod);
+      setLbEntries(entries);
     } catch {
       // ignore
     }
@@ -107,7 +122,7 @@ export const SocialView: React.FC<Props> = ({ user, liveRefreshKey, onNotify, on
 
   const loadFriends = async () => {
     try {
-      const res = await api<{ friends: FriendItem[]; incoming: FriendRequestItem[] }>('/api/friends');
+      const res = await fetchFriendsData(user.id);
       setFriends(res.friends);
       setIncoming(res.incoming);
     } catch {
@@ -117,8 +132,8 @@ export const SocialView: React.FC<Props> = ({ user, liveRefreshKey, onNotify, on
 
   const loadGroups = async () => {
     try {
-      const res = await api<{ groups: StudyGroup[] }>('/api/groups');
-      setGroups(res.groups);
+      const res = await fetchGroups(user.id);
+      setGroups(res);
     } catch {
       // ignore
     }
@@ -144,21 +159,18 @@ export const SocialView: React.FC<Props> = ({ user, liveRefreshKey, onNotify, on
     }
     const t = window.setTimeout(async () => {
       try {
-        const res = await api<{ users: SearchUser[] }>(`/api/users/search?q=${encodeURIComponent(searchQ)}`);
-        setSearchResults(res.users);
+        const users = await searchUsers(user.id, searchQ);
+        setSearchResults(users);
       } catch {
         // ignore
       }
     }, 250);
     return () => window.clearTimeout(t);
-  }, [searchQ]);
+  }, [searchQ, user.id]);
 
   const handleNudge = async (toUserId: string, name: string) => {
     try {
-      await api('/api/live/nudge', {
-        method: 'POST',
-        body: JSON.stringify({ toUserId, message: 'Так держать! Отличный фокус 🔥' }),
-      });
+      await sendNudge(user.id, toUserId, 'Так держать! Отличный фокус 🔥');
       onNotify(`Вы подбодрили ${name} 👋`);
     } catch {
       onNotify('Не удалось отправить');
@@ -169,10 +181,7 @@ export const SocialView: React.FC<Props> = ({ user, liveRefreshKey, onNotify, on
     e.preventDefault();
     if (!roomName.trim()) return;
     try {
-      await api('/api/live/rooms', {
-        method: 'POST',
-        body: JSON.stringify({ name: roomName.trim(), emoji: roomEmoji, description: roomDesc.trim() }),
-      });
+      await createLiveRoom(user.id, { name: roomName.trim(), emoji: roomEmoji, description: roomDesc.trim() });
       setRoomName('');
       setRoomDesc('');
       setShowNewRoom(false);
@@ -183,11 +192,11 @@ export const SocialView: React.FC<Props> = ({ user, liveRefreshKey, onNotify, on
     }
   };
 
-  const handleSendFriendRequest = async (userId: string) => {
+  const handleSendFriendRequest = async (targetUserId: string) => {
     try {
-      await api('/api/friends/request', { method: 'POST', body: JSON.stringify({ userId }) });
+      await sendFriendRequest(user.id, targetUserId);
       onNotify('Запрос в друзья отправлен');
-      setSearchResults((prev) => prev.map((u) => (u.id === userId ? { ...u, relation: 'outgoing' } : u)));
+      setSearchResults((prev) => prev.map((u) => (u.id === targetUserId ? { ...u, relation: 'outgoing' } : u)));
       loadFriends();
     } catch (err) {
       onNotify(err instanceof Error ? err.message : 'Ошибка');
@@ -196,7 +205,7 @@ export const SocialView: React.FC<Props> = ({ user, liveRefreshKey, onNotify, on
 
   const handleRespondRequest = async (requestId: string, action: 'accept' | 'decline') => {
     try {
-      await api('/api/friends/respond', { method: 'POST', body: JSON.stringify({ requestId, action }) });
+      await respondFriendRequest(requestId, action);
       onNotify(action === 'accept' ? 'Друг добавлен!' : 'Запрос отклонён');
       loadFriends();
       loadLeaderboard();
@@ -209,10 +218,7 @@ export const SocialView: React.FC<Props> = ({ user, liveRefreshKey, onNotify, on
     e.preventDefault();
     if (!groupName.trim()) return;
     try {
-      await api('/api/groups', {
-        method: 'POST',
-        body: JSON.stringify({ name: groupName.trim(), emoji: groupEmoji, weeklyGoalHours: groupGoal }),
-      });
+      await createGroup(user.id, { name: groupName.trim(), emoji: groupEmoji, weeklyGoalHours: groupGoal });
       setGroupName('');
       setShowNewGroup(false);
       onNotify('Учебная группа создана!');
@@ -226,7 +232,7 @@ export const SocialView: React.FC<Props> = ({ user, liveRefreshKey, onNotify, on
     e.preventDefault();
     if (!joinCode.trim()) return;
     try {
-      await api('/api/groups/join', { method: 'POST', body: JSON.stringify({ inviteCode: joinCode.trim() }) });
+      await joinGroupByCode(user.id, joinCode.trim());
       setJoinCode('');
       onNotify('Вы вступили в группу!');
       loadGroups();
@@ -237,7 +243,7 @@ export const SocialView: React.FC<Props> = ({ user, liveRefreshKey, onNotify, on
 
   const handleLeaveGroup = async (groupId: string) => {
     try {
-      await api(`/api/groups/${groupId}/leave`, { method: 'DELETE' });
+      await leaveGroup(user.id, groupId);
       onNotify('Вы покинули группу');
       loadGroups();
     } catch {
@@ -660,7 +666,7 @@ export const SocialView: React.FC<Props> = ({ user, liveRefreshKey, onNotify, on
                 type="text"
                 value={joinCode}
                 onChange={(e) => setJoinCode(e.target.value.toUpperCase())}
-                placeholder="Код группы (напр. ECLIPS26)"
+                placeholder="Код группы"
                 className="px-3.5 py-2 rounded-xl bg-black/25 border border-[var(--border-subtle)] focus:border-sky-400/50 focus:outline-none text-sm font-mono-num uppercase w-56"
               />
               <button

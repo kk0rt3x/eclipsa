@@ -9,10 +9,11 @@ import {
   Trash2,
   BarChart3,
 } from 'lucide-react';
-import { api, formatDuration, formatHoursDecimal } from '../api';
-import type { DayTimelineData, StatsSummary } from '../types';
+import { deleteStudySession, fetchDayTimeline, formatDuration, formatHoursDecimal } from '../api';
+import type { DayTimelineData, StatsSummary, User } from '../types';
 
 interface Props {
+  user: User;
   stats: StatsSummary | null;
   onRefreshData: () => void;
   onNotify: (msg: string) => void;
@@ -30,7 +31,7 @@ function formatTimeHM(iso: string): string {
   return d.toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit' });
 }
 
-export const StatsView: React.FC<Props> = ({ stats, onRefreshData, onNotify }) => {
+export const StatsView: React.FC<Props> = ({ user, stats, onRefreshData, onNotify }) => {
   const [chartRange, setChartRange] = useState<'7d' | '30d'>('7d');
   const [selectedDate, setSelectedDate] = useState<string>(() => toDateKey(new Date()));
   const [dayData, setDayData] = useState<DayTimelineData | null>(null);
@@ -39,7 +40,7 @@ export const StatsView: React.FC<Props> = ({ stats, onRefreshData, onNotify }) =
   const loadDay = async (date: string) => {
     setLoadingDay(true);
     try {
-      const res = await api<DayTimelineData>(`/api/stats/day?date=${date}`);
+      const res = await fetchDayTimeline(user.id, date);
       setDayData(res);
     } catch {
       // ignore
@@ -60,7 +61,7 @@ export const StatsView: React.FC<Props> = ({ stats, onRefreshData, onNotify }) =
 
   const handleDeleteSession = async (id: string) => {
     try {
-      await api(`/api/sessions/${id}`, { method: 'DELETE' });
+      await deleteStudySession(id);
       onNotify('Сессия удалена');
       onRefreshData();
       loadDay(selectedDate);
