@@ -38,7 +38,7 @@ export const AuthScreen: React.FC<Props> = ({ onAuth }) => {
       <div className="w-full max-w-md glass-card-glow rounded-3xl p-7 sm:p-8">
         <div className="flex flex-col items-center text-center mb-6">
           <img
-            src="/assets/logo.png"
+            src="./assets/logo.png"
             alt="Eclipsa"
             className="w-16 h-16 rounded-2xl shadow-lg shadow-sky-500/20 mb-3"
           />

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { Timer, BarChart3, Users, Sun, Moon, LogOut, Flame } from 'lucide-react';
+import { Timer, BarChart3, Users, Sun, Moon, LogOut, Flame, Download } from 'lucide-react';
 import {
   fetchLiveRooms,
   fetchStatsSummary,
@@ -30,6 +30,22 @@ export function App() {
   const [rooms, setRooms] = useState<LiveRoom[]>([]);
   const [liveRefreshKey, setLiveRefreshKey] = useState(0);
   const [toast, setToast] = useState<string | null>(null);
+  const [installPrompt, setInstallPrompt] = useState<{ prompt: () => Promise<void> } | null>(null);
+
+  useEffect(() => {
+    const onBeforeInstall = (e: Event) => {
+      e.preventDefault();
+      setInstallPrompt(e as unknown as { prompt: () => Promise<void> });
+    };
+    window.addEventListener('beforeinstallprompt', onBeforeInstall);
+    return () => window.removeEventListener('beforeinstallprompt', onBeforeInstall);
+  }, []);
+
+  const handleInstallPwa = async () => {
+    if (!installPrompt) return;
+    await installPrompt.prompt();
+    setInstallPrompt(null);
+  };
 
   const notify = useCallback((msg: string) => {
     setToast(msg);
@@ -139,7 +155,7 @@ export function App() {
   if (booting) {
     return (
       <div className="min-h-screen eclipse-bg flex items-center justify-center">
-        <img src="/assets/logo.png" alt="Eclipsa" className="w-14 h-14 rounded-2xl animate-pulse" />
+        <img src="./assets/logo.png" alt="Eclipsa" className="w-14 h-14 rounded-2xl animate-pulse" />
       </div>
     );
   }
@@ -155,7 +171,7 @@ export function App() {
         <div className="max-w-6xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-4">
           {/* Brand */}
           <div className="flex items-center gap-2.5">
-            <img src="/assets/logo.png" alt="Eclipsa" className="w-8 h-8 rounded-xl shadow-md shadow-sky-500/20" />
+            <img src="./assets/logo.png" alt="Eclipsa" className="w-8 h-8 rounded-xl shadow-md shadow-sky-500/20" />
             <span className="font-bold text-base tracking-tight hidden sm:inline">Eclipsa</span>
           </div>
 
@@ -188,6 +204,17 @@ export function App() {
 
           {/* Right Controls */}
           <div className="flex items-center gap-2">
+            {installPrompt && (
+              <button
+                type="button"
+                onClick={handleInstallPwa}
+                className="px-2.5 py-1.5 rounded-xl bg-sky-500/15 hover:bg-sky-500/25 border border-sky-400/30 text-sky-300 text-xs font-medium flex items-center gap-1.5 transition cursor-pointer"
+                title="Установить на главный экран"
+              >
+                <Download className="w-3.5 h-3.5" />
+                <span className="hidden sm:inline">Установить</span>
+              </button>
+            )}
             {stats && stats.currentStreak > 0 && (
               <div
                 title="Текущий стрик"
